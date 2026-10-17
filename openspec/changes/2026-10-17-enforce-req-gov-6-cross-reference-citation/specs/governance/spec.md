@@ -23,7 +23,7 @@ rule let the same defect family be "fixed" five times by hand, each pass leaving
 
    | Form | Requirement |
    |---|---|
-   | title fragment | a contiguous substring of **at least 8 characters** of the target Requirement's `### Requirement:` heading text (the text after the colon), appearing after the reference. Quoting is optional; the quotation marks themselves are not part of the fragment |
+   | title fragment | a **word-aligned contiguous run** of the target Requirement's `### Requirement:` heading text (the text after the colon), spanning **at least 8 characters**, appearing after the reference. *Word-aligned* means the fragment begins at the first character of a heading word and ends at the last character of a heading word; a fragment may not begin or end mid-word. Quoting is optional; the quotation marks themselves are not part of the fragment |
    | anchor token | a `` `#req-N` `` token (or its `-slug` form) referring to the target, anywhere on the line |
    | capability qualifier | a capability name token (`wayfinder`, `decompmoe-skeleton`, `governance`, or the aliases `master`, `master wayfinder`, `skeleton`) appearing **before** the reference on the same line, **when the id is ambiguous across capabilities** per clause 3a |
 
@@ -32,6 +32,13 @@ rule let the same defect family be "fixed" five times by hand, each pass leaving
    quotation of the *passage*, and a quotation of a **guarantee sentence or formula body** does not
    bind the Requirement that contains it. A fragment MUST be compared against the target's heading
    text, never accepted on the strength of quotation alone.
+
+   The word-alignment constraint is load-bearing, not cosmetic. Without it the substring `-Driven `
+   (nine characters) of the heading `Five-Phase Time-Driven Schedule` occurs inside
+   `` `β^param`-driven traversal `` on the same line as a `Req 14` reference and binds it, so a
+   genuinely unbound reference is reported as bound. Word alignment makes the count reproducible:
+   an unaligned predicate admits a fragment set that depends on substring arithmetic rather than
+   on the heading, which is why the first draft of this clause could not reproduce its own census.
 
    This clause makes clause 1's existing "plus the Requirement title" requirement mechanically
    decidable. It adds no new permitted form and removes none.
