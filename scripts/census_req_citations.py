@@ -2,12 +2,14 @@
 
 Two corrections over the plan's first draft.
 
-1. The title-fragment form is WORD-ALIGNED. "A contiguous substring of at least 8
-   characters of the heading" admits fragments that start mid-word: the nine-character
-   substring "-Driven " of the heading "Five-Phase Time-Driven Schedule" occurs inside
-   "`beta^param`-driven traversal" on the same line as a `Req 14` reference, so an
-   unbound reference is reported bound. A fragment must be a contiguous run of complete
-   words of the heading.
+1. The title-fragment form is WORD-ALIGNED and spans at least TWO heading words.
+   "A contiguous substring of at least 8 characters of the heading" admits fragments that start
+   mid-word: the nine-character substring "-Driven " of the heading "Five-Phase Time-Driven
+   Schedule" occurs inside "`beta^param`-driven traversal" on the same line as a `Req 14`
+   reference, so an unbound reference is reported bound. It also admits a single common noun as
+   a complete binding: "Resurrection" alone would certify the heading "Dead Expert Splitting
+   Resurrection Perturbation Per-Expert Contract". A fragment must therefore be a contiguous run
+   of at least two complete words of the heading, starting and ending on word boundaries.
 
 2. The capability-qualifier form is consulted for AMBIGUOUS ids, which is what clause 1a
    form (c) and clause 3a actually say. The first version of this tool resolved
@@ -38,6 +40,7 @@ CAPABILITY_WORDS = (
 )
 
 FRAGMENT_MIN_CHARS = 8
+FRAGMENT_MIN_WORDS = 2
 
 
 def capability_of_spec(path: Path) -> str | None:
@@ -48,14 +51,18 @@ def capability_of_spec(path: Path) -> str | None:
 
 
 def word_aligned_fragments(heading: str) -> list[str]:
-    """Every contiguous run of complete words of `heading`, length >= 8 chars.
+    """Every contiguous run of >= 2 complete words of `heading`, length >= 8 chars.
 
-    A run starts and ends on a word boundary, so "-Driven " is not producible.
+    A run starts and ends on a word boundary, so "-Driven " is not producible,
+    and it spans at least two words, so a single common noun cannot bind a
+    reference on its own. "Resurrection" alone must not certify
+    "Dead Expert Splitting Resurrection Perturbation Per-Expert Contract";
+    "Perturbation Per-Expert" does.
     """
     words = re.findall(r"[A-Za-z0-9]+", heading)
     out: list[str] = []
     for i in range(len(words)):
-        for j in range(i + 1, len(words) + 1):
+        for j in range(i + FRAGMENT_MIN_WORDS, len(words) + 1):
             frag = " ".join(words[i:j])
             if len(frag) >= FRAGMENT_MIN_CHARS:
                 out.append(frag)

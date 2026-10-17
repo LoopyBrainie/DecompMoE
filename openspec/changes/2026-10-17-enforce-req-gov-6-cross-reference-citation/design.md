@@ -8,17 +8,18 @@ reference purely on `rid in inventory.get(cap, set())` — resolvability — so 
 Requirement passes as long as the id exists in the named capability.
 
 All figures below are measured with `census_req_citations.py` under the **corrected** clause 1a
-predicate (word-aligned title fragments **and** the capability-qualifier form consulted for ambiguous
-ids — see D3), and reproduce identically at `HEAD a87c3dc`, at `HEAD 9592b55`, and on the worktree.
+predicate (word-aligned title fragments spanning at least two words **and** the capability-qualifier
+form consulted for ambiguous ids — see D3), and reproduce identically at `HEAD a87c3dc`,
+at `HEAD 9592b55`, and on the worktree.
 
 | Measurement | Value |
 |---|---|
 | whole-Requirement references in live specs | 66 |
 | bound by an `#req-N` anchor token | 15 |
 | bound by a capability qualifier (ambiguous id) | 19 |
-| bound by a word-aligned title fragment | 2 |
-| **bound (total)** | **36** |
-| **unbound (clause 1 unsatisfied)** | **30** |
+| bound by a word-aligned title fragment (≥2 words) | 0 |
+| **bound (total)** | **34** |
+| **unbound (clause 1 unsatisfied)** | **32** |
 | clause 3a ambiguities reported by C6 (non-fatal) | 27 |
 | references pointing at the **wrong** Requirement | **3** |
 | of which in `wayfinder` / in `decompmoe-skeleton` | 2 / 1 |
@@ -26,20 +27,23 @@ ids — see D3), and reproduce identically at `HEAD a87c3dc`, at `HEAD 9592b55`,
 | distinct ids / total `<a id=>` elements | 53 / 76 |
 | Requirement-introducing anchors (the gate's count) | **74** |
 
-The 30 decompose as `wayfinder` 25 + `decompmoe-skeleton` 5 + `governance` 0 (baseline `9592b55`),
+The 32 decompose as `wayfinder` 27 + `decompmoe-skeleton` 5 + `governance` 0 (baseline `9592b55`),
 and the per-Requirement site list is in `tasks.md` §4–§5. Note the separation the numbers expose:
 of the three wrong references, the `decompmoe-skeleton` one is **already bound** — the line reads
 ``Matches master `wayfinder` Req 9 / Req 10 verbatim`` and the capability qualifier (baseline `9592b55`) satisfies
 clause 1a form (c). It is wrong because `Req 10` names the wrong Requirement, not because it is
 unbound. Fixing it therefore does not reduce the C5 count; only two of the three do.
 
-**This figure replaces the first draft's `9 / 15 / 42`, and the second draft's `15 / 2 / 49`.** The
-first was produced by an ad-hoc heuristic that was never expressed as a predicate. The second came
-from a predicate that resolved own-capability first and consulted the capability-qualifier form only
-when the id was *absent* from the owning capability — the inverse of clause 3a, which requires the
-qualifier precisely when the id exists in more than one capability. That inverted rule inflated the
-count by 19, and the sites it inflated (`master \`wayfinder\` Req 11` and its siblings) were never
-violations of anything.
+**This figure replaces the first draft's `9 / 15 / 42`, the second draft's `15 / 2 / 49`, and the
+third draft's `15 / 19 / 2 / 30`.** The first was produced by an ad-hoc heuristic that was never
+expressed as a predicate. The second came from a predicate that resolved own-capability first and
+consulted the capability-qualifier form only when the id was *absent* from the owning capability —
+the inverse of clause 3a, which requires the qualifier precisely when the id exists in more than one
+capability. That inverted rule inflated the count by 19, and the sites it inflated
+(`master \`wayfinder\` Req 11` and its siblings) were never violations of anything. The third let a
+single twelve-character word bind a Requirement — the same class of loose matching as the mid-word
+fragment the second had already eliminated. Three successive corrections, each surfaced by running
+the predicate rather than reading it, is the argument for keeping the tool in the tree.
 
 The repo already diagnosed the root cause and left it open: `direct-fixes.md:195` and
 `opsx-changes.md:344` (OPX-4) both record that `req-gov-6` clause 3 scoping uniqueness to a single
@@ -68,19 +72,22 @@ nothing the reader actually gets wrong. The ambiguity is a *reader* problem — 
 
 ### D3 — C5 and C6 are the only two new checks; no semantic number inference
 
-C5: a whole-Requirement reference is unbound unless it carries a **word-aligned** fragment of the
-target's heading text spanning at least 8 characters, an `#req-N` token, or — when the id is
-ambiguous across capabilities — a capability qualifier preceding it.
-*Word-aligned* is load-bearing: without it the nine-character substring `-Driven ` of
-`Five-Phase Time-Driven Schedule` matches `` `β^param`-driven traversal `` on the `Req 14` line of
-`wayfinder` and binds a reference that is not bound at all.
-*The ambiguity condition on the qualifier* is equally load-bearing and has the opposite failure mode:
-an earlier version of this decision consulted the qualifier only when the id was absent from the
-owning capability. Since `req-1`…`req-23` are shared across capabilities, that inverted rule — the
-inverse of clause 3a — reported 19 already-compliant ``master `wayfinder` Req N`` lines as
-violations and inflated the baseline from 30 to 49. Neither the loose fragment rule nor the inverted
-qualifier rule is a rounding error: each changed the count by a factor, and each was invisible until
-the predicate was executed rather than described.
+C5: a whole-Requirement reference is unbound unless it carries a **word-aligned fragment spanning at
+least two words** of the target's heading text (and at least 8 characters), an `#req-N` token, or —
+when the id is ambiguous across capabilities — a capability qualifier preceding it.
+Both fragment constraints are load-bearing, and each fixed a defect that surfaced only when the
+predicate was executed rather than described. Without word alignment, the nine-character substring
+`-Driven ` of `Five-Phase Time-Driven Schedule` matches `` `β^param`-driven traversal `` on the
+`Req 14` line of `wayfinder` and binds a reference that is not bound at all. Without the two-word
+minimum, the bare word `Resurrection` binds
+`Dead Expert Splitting Resurrection Perturbation Per-Expert Contract` from an ordinary sentence
+that merely names the mechanism.
+The ambiguity condition on the qualifier is equally load-bearing and fails in the opposite direction:
+an earlier version consulted the qualifier only when the id was absent from the owning capability.
+Since `req-1`…`req-23` are shared across capabilities, that inverted rule — the inverse of clause
+3a — reported 19 already-compliant ``master `wayfinder` Req N`` lines as violations and inflated the
+baseline from 30 to 49. None of the three defects is a rounding error: each changed the count by a
+factor.
 C6: an unqualified reference to an id that exists in more than one capability is **counted and
 classified**, not failed — the same distinction C4 already draws for `ambiguous`, and for the same
 reason: an under-specified reference is not a broken one.
@@ -101,8 +108,8 @@ references.
 
 ### D5 — Disclosed delta-fidelity deviation
 
-This change edits the bodies of 16 Requirements across `wayfinder` and `decompmoe-skeleton`
-(30 sites, baseline `9592b55`). None of those edits changes normative content — every SHALL/MUST is preserved
+This change edits the bodies of 17 Requirements across `wayfinder` and `decompmoe-skeleton`
+(32 sites, baseline `9592b55`). None of those edits changes normative content — every SHALL/MUST is preserved
 verbatim; only citation annotations change.
 
 The delta therefore carries `req-gov-6` alone, and the body edits are carried by `tasks.md` as
@@ -143,19 +150,18 @@ imports the heading-text table and the id inventory rather than re-deriving them
 never disagree about what exists where.
 
 **C5 predicate**, per reference site: collect candidate binding evidence on the same line —
-(a) any **word-aligned** contiguous run of the target's heading text, beginning and ending on word
-boundaries and spanning ≥8 characters, appearing after the reference;
+(a) any **word-aligned contiguous run of at least two words** of the target's heading text, beginning
+and ending on word boundaries and spanning ≥8 characters, appearing after the reference;
 (b) a `#req-N` token anywhere on the line;
 (c) a capability token before the reference **when the id exists in more than one capability**.
 Pass if any holds. A reference that fails all three is a C5 violation.
 
-Both qualifiers on (c) are load-bearing. The word-alignment constraint in (a) is what makes the
-count a function of the corpus rather than of substring arithmetic. The ambiguity condition on (c)
-is what clause 3a actually mandates, and getting its polarity wrong is not a rounding error: an
-earlier version of this predicate consulted the qualifier only when the id was *absent* from the
-owning capability, which is the exact inverse of clause 3a. Since `req-1`…`req-23` are shared, that
-inversion turned 19 already-compliant ``master `wayfinder` Req N`` lines into phantom violations and
-inflated the baseline from 30 to 49 (measured at `a87c3dc` and `9592b55`), a 62% overcount.
+Both constraints on (a) are what make the count a function of the corpus rather than of substring
+arithmetic. The ambiguity condition on (c) is what clause 3a actually mandates, and getting its
+polarity wrong is not a rounding error either: an earlier version consulted the qualifier only when
+the id was *absent* from the owning capability, the exact inverse of clause 3a. Since
+`req-1`…`req-23` are shared, that inversion turned 19 already-compliant
+``master `wayfinder` Req N`` lines into phantom violations and inflated the baseline by 62% at `9592b55`.
 
 **C6 predicate**: for each reference with no capability qualifier before it, if the id is present in
 more than one capability, increment the classified ambiguity counter. Never fails on this ground.
@@ -185,7 +191,7 @@ is not a sufficient instruction when the title being added is the wrong one.
 
 | Risk | Mitigation |
 |---|---|
-| C5 goes live and reports 30 violations, and someone "fixes" it by disabling the lint | `tasks.md` forbids disabling; the ordering is lint-first-with-baseline, then migrate, then re-verify to zero |
+| C5 goes live and reports 32 violations, and someone "fixes" it by disabling the lint | `tasks.md` forbids disabling; the ordering is lint-first-with-baseline, then migrate, then re-verify to zero |
 | Concurrent session moves line numbers under the tasks | Content anchors as primary keys (D5); every task's verification is a `grep` on text, not a line read |
 | `req-gov-10` anchor ledger mismatch at archive | The count is frozen at 74 and asserted in both directions; archive follows write-ledger → archive → compare → surgical restore → retest, and **re-running archive is forbidden** |
 | A future change reintroduces a bare reference and the lint is bypassed | C5/C6 exit non-zero; a green C5 on a tree with unbound references is itself a detectable defect under the kill-check |

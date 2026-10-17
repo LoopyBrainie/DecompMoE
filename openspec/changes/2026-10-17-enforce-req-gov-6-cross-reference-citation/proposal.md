@@ -5,7 +5,7 @@
 `governance` `req-gov-6`（Cross-Reference Anchor Contract）clause 1 **早已成文要求**：引用一个 whole Requirement 必须用
 `Req N` **加 Requirement 标题**，示例即 `` `Req 13` Numerical Safeguards (`#req-13`) ``。但没有任何 lint 执行该条款——
 `scripts/lint_no_line_pointers.py` 的 C4 只验 anchor **可解析性**（判定条件仅 `rid in inventory.get(cap, set())`，
-`scripts/lint_no_line_pointers.py:647`），零标题、零语义比对。结果是（基线 HEAD `9592b55`）：现行 spec 的 66 条 `Req N` 引用中有 **30 处**
+`scripts/lint_no_line_pointers.py:647`），零标题、零语义比对。结果是（基线 HEAD `9592b55`）：现行 spec 的 66 条 `Req N` 引用中有 **32 处**
 不满足 clause 1（复算命令见本节末尾「基线」）。
 
 代价已经兑现为三处**指向错误 Requirement** 的实质缺陷（`Req 10` 实为 Territory Seeding Deferred Contract，
@@ -44,10 +44,10 @@
   - **C6 歧义上报**——当某 id 在多于一个 capability 存在时，同行无 capability 限定词的裸引用 MUST 计为 ambiguous 并
     在摘要中分类上报。
   - 配套 `tests/test_lint_req_gov_6_citation.py`，含 **kill-check**（对修复前状态必须报红）。
-- **引用迁移**：现行 spec 中（基线 HEAD `9592b55`）**30 处**不合 clause 1 的引用改写为合规形式。其中 **3 处**是目标写错的实质缺陷，
-  一律改指 `Req 21`，并在 `tasks.md` 单列可追踪条目；其余二十七处为「引用正确但缺标题/限定词」的补全（基线 HEAD `9592b55`）。
-  30 的分解（基线 HEAD `9592b55`）：`wayfinder` 25 + `decompmoe-skeleton` 5 + `governance` 0；逐站点清单见 `tasks.md` §4–§5。
-  注意三处错指中只有两处计入 30：`decompmoe-skeleton` 的那一处**已因 `master \`wayfinder\`` 限定词而绑定合规**，
+- **引用迁移**：现行 spec 中（基线 HEAD `9592b55`）**32 处**不合 clause 1 的引用改写为合规形式。其中 **3 处**是目标写错的实质缺陷，
+  一律改指 `Req 21`，并在 `tasks.md` 单列可追踪条目；其余二十九处为「引用正确但缺标题/限定词」的补全（基线 HEAD `9592b55`）。
+  32 的分解（基线 HEAD `9592b55`）：`wayfinder` 27 + `decompmoe-skeleton` 5 + `governance` 0；逐站点清单见 `tasks.md` §4–§5。
+  注意三处错指中只有两处计入 32：`decompmoe-skeleton` 的那一处**已因 `master \`wayfinder\`` 限定词而绑定合规**，
   它错在指向 `Req 10` 而非 `Req 21`，修正它不降低 C5 计数。
 - **锚点不变**：迁移只改文本。`run_gates.py:329` 只统计「引入 Requirement」的锚点，该数字 MUST 保持 **74**；
   现有 76 个 `<a id=>` 中有 2 个是区块级子锚点（如 `req-20-mci`），不计入该口径。clause 2 继续约束 block anchor
@@ -68,7 +68,7 @@
   `specs/governance/spec.md` delta。
 
 > **披露的 delta 保真度缺口（有意为之）**：本 change 另会就地改写 `wayfinder` 与 `decompmoe-skeleton` 的
-> 十六个 Requirement 的正文引用（三十处）。这些改动**不含任何规范性变化**——SHALL/MUST 语义逐字不变，
+> 十七个 Requirement 的正文引用（三十二处）。这些改动**不含任何规范性变化**——SHALL/MUST 语义逐字不变，
 > 改动仅为引用注解形式。
 > 为避免手工复现这些 Requirement 的全文（其转写风险正是 delta 机制本身要防范的失效模式），delta 只承载
 > `req-gov-6` 一项；正文改写以 `tasks.md` 的逐站点命令 + 内容锚点复验承载。详见 `design.md` 的 D5。
@@ -79,7 +79,7 @@
   二十一个 Requirement 的引用注解改写（无语义变化）。
 - **工具层**：新增一个 lint 与一个测试文件；`run_gates.py` 按 `scripts/lint_*.py` glob 自动发现（`run_gates.py:66,280-285`），
   依 `req-gov-7` **无需修改 `CLAUDE.md`**。lint 计数由 7 增至 8。
-- **门禁迁移期**：C5 上线瞬间会对现有 30 处报红。`tasks.md` MUST 显式编排「先落 lint 并记录基线数 → 迁移 → 复测归零」，
+- **门禁迁移期**：C5 上线瞬间会对现有 32 处报红。`tasks.md` MUST 显式编排「先落 lint 并记录基线数 → 迁移 → 复测归零」，
   **禁止以「lint 报错」为由关闭或放宽 lint**。
 - **不触碰**：本 change 的写集合限于 `openspec/changes/2026-10-17-enforce-req-gov-6-cross-reference-citation/` 的规划制品；
   apply 阶段不改 `src/**` 的任何行为逻辑，仅在 apply 时触及 `scripts/`、`tests/` 与 spec 正文。
