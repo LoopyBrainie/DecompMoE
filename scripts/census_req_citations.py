@@ -1,17 +1,23 @@
-"""Recount whole-Requirement citations under the CORRECTED clause 1a predicate.
+"""Recount whole-Requirement citations under the corrected clause 1a predicate.
 
-Corrected over the original plan in two ways:
+Two corrections over the plan's first draft.
 
-1. The title-fragment form must be WORD-ALIGNED. The plan's wording ("a contiguous
-   substring of at least 8 characters of the heading") admits fragments that start
-   mid-word: `Req 14` binds to the heading "Five-Phase Time-Driven Schedule" via the
-   substring "-Driven ", which occurs in `wayfinder/spec.md:720` as
-   "`\u03b2^param`-driven traversal". A fragment must therefore be a contiguous run of
-   complete words of the heading.
-2. The count is emitted by this script, so it is reproducible. The plan's own
-   42 could not be reproduced from the predicate the plan defined.
+1. The title-fragment form is WORD-ALIGNED. "A contiguous substring of at least 8
+   characters of the heading" admits fragments that start mid-word: the nine-character
+   substring "-Driven " of the heading "Five-Phase Time-Driven Schedule" occurs inside
+   "`beta^param`-driven traversal" on the same line as a `Req 14` reference, so an
+   unbound reference is reported bound. A fragment must be a contiguous run of complete
+   words of the heading.
 
-Not a gate. A census tool for the apply phase.
+2. The capability-qualifier form is consulted for AMBIGUOUS ids, which is what clause 1a
+   form (c) and clause 3a actually say. The first version of this tool resolved
+   own-capability first and only then looked for a qualifier, so an ambiguous id that
+   happens to exist in the owning capability was never qualifier-checked -- the inverse
+   of clause 3a. That over-counted by 19 sites on the live tree.
+
+Not a gate: the filename does not match run_gates.py's LINT_GLOB ("lint_*.py"), so it is
+never discovered as one. It exists so that the census this change gates on is a function
+of the corpus rather than of somebody's arithmetic.
 """
 from __future__ import annotations
 
@@ -76,7 +82,7 @@ def parse_requirements(path: Path) -> list[tuple[str, str, int]]:
 
 def capability_qualifier_before(line: str, pos: int, own: str | None,
                                 inventory: dict[str, set[str]], window: int = 48) -> str | None:
-    """Resolve a cross-capability id via a capability word preceding the reference."""
+    """Resolve a capability named before the reference on the same line."""
     lo = max(0, pos - window)
     prefix = line[lo:pos].lower()
     best: tuple[int, str] | None = None
@@ -108,7 +114,7 @@ def main(root: Path) -> int:
         for rid, title, _ in reqs:
             headings[(cap, rid)] = title
 
-    total = bound = 0
+    total = bound = ambiguous_reported = 0
     by_form = {"anchor": 0, "qualifier": 0, "fragment": 0}
     unbound: list[tuple[str, int, str, str, str]] = []
 
@@ -121,32 +127,40 @@ def main(root: Path) -> int:
                 rid = f"req-{m.group(1)}"
                 pos = m.start()
 
-                # (a) an #req-N anchor token anywhere on the line
+                # form (b): an #req-N anchor token anywhere on the line
                 if any(h.lower() == rid for h in RE_REF_HASH.findall(line)):
                     bound += 1
                     by_form["anchor"] += 1
                     continue
 
-                target_cap: str | None = None
-                if cap is not None and rid in inventory.get(cap, set()):
-                    target_cap = cap
-                else:
-                    target_cap = capability_qualifier_before(line, pos, cap, inventory)
-                    if target_cap is None or rid not in inventory.get(target_cap, set()):
-                        unbound.append((cap or "?", line_no, rid, "unresolved",
-                                        line.strip()[:110]))
-                        continue
+                is_ambiguous = sum(1 for c in inventory if rid in inventory[c]) > 1
+                qual = capability_qualifier_before(line, pos, cap, inventory)
+                qual_ok = qual is not None and rid in inventory.get(qual, set())
 
-                # (b) capability qualifier accepted an ambiguous id
-                if cap is not None and rid not in inventory.get(cap, set()):
+                # form (c): clause 1a binds an AMBIGUOUS id by a capability
+                # qualifier preceding it. Clause 3a is the reason: where one id
+                # exists in more than one capability, the reference must say which.
+                if is_ambiguous and qual_ok:
                     bound += 1
                     by_form["qualifier"] += 1
                     continue
 
-                # (c) word-aligned title fragment
+                if is_ambiguous:
+                    ambiguous_reported += 1
+
+                own_has = cap is not None and rid in inventory.get(cap, set())
+                if own_has:
+                    target_cap = cap
+                elif qual_ok:
+                    target_cap = qual
+                else:
+                    unbound.append((cap or "?", line_no, rid, "unresolved",
+                                    line.strip()[:110]))
+                    continue
+
+                # form (a): word-aligned title fragment
                 title = headings.get((target_cap or "", rid), "")
-                frags = word_aligned_fragments(title)
-                hit = next((f for f in frags if f in line), None)
+                hit = next((f for f in word_aligned_fragments(title) if f in line), None)
                 if hit is not None:
                     bound += 1
                     by_form["fragment"] += 1
@@ -159,6 +173,7 @@ def main(root: Path) -> int:
     print(f"  by #req-N anchor     : {by_form['anchor']}")
     print(f"  by capability qual   : {by_form['qualifier']}")
     print(f"  by title fragment    : {by_form['fragment']}")
+    print(f"clause 3a ambiguities reported (C6, non-fatal) : {ambiguous_reported}")
     print(f"UNBOUND                : {len(unbound)}")
     print()
     per_cap: dict[str, list[tuple[int, str, str, str]]] = {}
