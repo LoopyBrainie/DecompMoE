@@ -523,28 +523,65 @@ def test_empty_cell_mean_selection_is_structural() -> None:
 
 
 def test_spherical_norm_is_strictly_one() -> None:
-    """After every CentroidDriver.step in Phases 1-4, `max_i |‖c_i‖₂ − 1.0| < 1e-7`.
+    """After every CentroidDriver.step in Phases 1-4, `max_i |‖c_i‖₂ − 1.0| < 3e-7`.
 
-    Spec: skeleton "Centroid Driver Semantic Invariants" Scenario
-    `test_spherical_norm_is_strictly_one` (L345-347). The driver MUST
-    enforce `‖c_i^(t+1)‖₂ ≡ 1.0` after every active-phase step
-    (Phases 1-3 EMA + Phase 4 Projected SGD).
+    Spec: skeleton req-16 Invariant 2 and req-17 Scenario
+    `test_spherical_norm_is_strictly_one`. The bound is stated in **float32** at
+    the **frozen MVP width `d_c = 16`** (CLAUDE.md §5), where the float32 unit
+    roundoff is `eps32 = 1.1920928955078125e-07` -- so a bare
+    `normalize(normalize(x))` round-trip already carries `1.00 x eps32`. The
+    prior `10⁻⁷` sat *below* that, making it unsatisfiable by the identity
+    itself; this test used to pass only because its single fixture happened to
+    land underneath the bound.
+
+    So this test **scans** instead of sampling once: passing is evidence that the
+    frame admits the deviation, not that one draw got lucky. Measured worst case
+    over the scan is `1.7881393432617188e-07` (1.5 x eps32) -- a stable limit,
+    since 400 and 3000 draws return the same value.
+
+    The `3e-7` bound is an empirical envelope at `d_c = 16` and MUST NOT be
+    generalised to other widths; skeleton req-19 derives the dimension-dependent
+    bound and records the identical warning.
     """
     torch.manual_seed(0)
     from decompmoe.extraction import CentroidDriver, Phase
 
-    N_e, d_c, T = 8, 16, 32
-    centroids = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
-    X = torch.randn(T, d_c)
-    mask = torch.softmax(torch.randn(T, N_e), dim=-1)
+    eps32 = 1.1920928955078125e-07
+    bound = 3e-7
+    N_e, d_c, T = 16, 16, 32
+    phases = (Phase.EMA_090, Phase.EMA_095, Phase.EMA_099, Phase.PROJECTED_SGD)
+    assert (N_e, d_c) == (16, 16), f"actual=({N_e}, {d_c}); frozen MVP per CLAUDE.md §5"
 
-    for phase in (Phase.EMA_090, Phase.EMA_095, Phase.EMA_099, Phase.PROJECTED_SGD):
-        out = CentroidDriver(phase).step(centroids, X, mask=mask)
-        norms = out.norm(dim=-1)
-        max_dev = (norms - 1.0).abs().max().item()
-        assert max_dev < 1e-7, (
-            f"phase {phase!r}: max |‖c_i‖₂ - 1| = {max_dev:.3e} exceeds 1e-7 tolerance"
+    worst = 0.0
+    worst_at: tuple[int, str] | None = None
+    for draw in range(300):
+        centroids = torch.nn.functional.normalize(
+            torch.randn(N_e, d_c, dtype=torch.float32), dim=-1
         )
+        X = torch.randn(T, d_c, dtype=torch.float32)
+        mask = torch.softmax(torch.randn(T, N_e, dtype=torch.float32), dim=-1)
+        for phase in phases:
+            out = CentroidDriver(phase).step(centroids, X, mask=mask)
+            dev = (out.norm(dim=-1) - 1.0).abs().max().item()
+            if dev > worst:
+                worst = dev
+                worst_at = (draw, phase.name)
+
+    assert worst < bound, (
+        f"actual={worst!r} at draw/phase {worst_at}; float32 at d_c = 16 admits "
+        f"up to {bound} (worst measured 1.7881393432617188e-07 = 1.5 x eps32). "
+        f"The prior 10^-7 sits below the round-trip error of the identity itself "
+        f"({eps32!r}) and was therefore unsatisfiable."
+    )
+    # Frame is load-bearing: the identity's own round-trip error is eps32, so a
+    # scan that never reached it would mean the frame is not being probed. Stated
+    # against `eps32` rather than a round `1e-7` because the claim is about this
+    # frame's own roundoff scale, not about a chosen decimal.
+    assert worst > eps32, (
+        f"actual={worst!r}; the scan never reached the float32 unit roundoff "
+        f"({eps32!r}) that defines this frame, so it is not probing the frame "
+        f"the bound is scoped to"
+    )
 
 
 def test_near_zero_candidate_fallback() -> None:
