@@ -94,11 +94,12 @@ def test_dense_mask_makes_the_weighting_and_division_load_bearing() -> None:
     centroids = torch.randn(4, 8)
     X = torch.randn(30, 8)
     N_e = centroids.shape[0]
-    # Every entry >= 1 so every column total `n_i` exceeds 1, which makes the
-    # driver's `n_i.clamp_min(1.0)` guard a no-op and the expectation the plain
-    # masked mean. (With `n_i` below 1 the clamp silently changes the result;
-    # that behaviour is a separate question from the axis/weighting semantics
-    # this test is about.)
+    # Every entry >= 1 so every column total `n_i` exceeds 1, which keeps the
+    # driver's denominator equal to `n_i` and the expectation the plain masked
+    # mean. (The `n_i < 1` band is where the denominator differs from
+    # `clamp_min(1.0)`; it is a separate question from the axis/weighting
+    # semantics this test is about, and
+    # `test_centroid_driver_masked_mean_below_unit_soft_mass` covers it.)
     mask = torch.rand(30, N_e) + 1.0
     col_totals = mask.sum(dim=0)
     assert bool((col_totals > 1.0).all()), (
@@ -139,7 +140,7 @@ def test_square_mask_detects_a_swapped_expert_axis() -> None:
     N_e, d_c, T = 4, 8, 4
     centroids = torch.randn(N_e, d_c)
     X = torch.randn(T, d_c)
-    mask = torch.rand(T, N_e) + 1.0   # every n_i exceeds 1 -> clamp_min is a no-op
+    mask = torch.rand(T, N_e) + 1.0   # every n_i exceeds 1 -> denominator is n_i
     assert bool((mask.sum(dim=0) > 1.0).all()), (
         f"actual=n_i={mask.sum(dim=0).tolist()} must all exceed 1 for this fixture"
     )
@@ -166,13 +167,99 @@ def test_square_mask_detects_a_swapped_expert_axis() -> None:
     )
 
 
+def test_centroid_driver_masked_mean_below_unit_soft_mass() -> None:
+    """req-18: `m_i` is the masked mean even when the soft mass `n_i` < 1.
+
+    `mask` is a SOFT assignment, so `n_i = mask.sum(dim=0)` is a real number
+    and lies in (0, 1) for a dying expert — it is not a token count. A
+    `clamp_min(1.0)` denominator is a no-op only for `n_i >= 1`; inside that
+    band it under-scales `m_i` by the factor `n_i`, yielding neither the
+    masked mean `Σ_t p_{t,i} x_t / Σ_t p_{t,i}` nor a guarded value. Because
+    only the `(1-alpha)·m_i` term is scaled while `alpha·c_i` is not,
+    `candidate` is not an overall rescaling and its direction genuinely
+    changes — a unit-norm assertion cannot observe it.
+
+    The fixture is deterministic, not seed-dependent: every entry is an exact
+    binary fraction, so `n_0 = 0.125 + 0.25 = 0.375` lands in the band by
+    construction. One fixture pins all three regimes that the denominator
+    distinguishes — band (`n_0 < 1`), unchanged (`n_1 = 2.0`), and empty
+    (`n_2 = 0`, bit-exact passthrough per req-16 Invariant 1).
+
+    `test_dense_mask_makes_the_weighting_and_division_load_bearing` above
+    deliberately sets every `n_i > 1` because "with `n_i` below 1 the clamp
+    silently changes the result"; that comment records this gap as a separate
+    question. This test is the answer.
+    """
+    torch.manual_seed(0)
+    T, N_e, d_c = 4, 3, 5
+    mask = torch.zeros(T, N_e)
+    mask[0, 0] = 0.125                       # n_0 = 0.375 -> band
+    mask[1, 0] = 0.25
+    mask[0, 1] = 0.5                         # n_1 = 2.0    -> unchanged
+    mask[1, 1] = 0.5
+    mask[2, 1] = 1.0
+    # n_2 = 0 -> empty cell; expert 2 must keep its previous centroid.
+
+    n_i = mask.sum(dim=0)
+    assert float(n_i[0]) == 0.375, (
+        f"actual=fixture precondition: n_0 must be exactly 0.375, got {n_i[0]!r}"
+    )
+    assert float(n_i[1]) >= 1.0, (
+        f"actual=fixture precondition: n_1 must be at least 1, got {n_i[1]!r}"
+    )
+    assert float(n_i[2]) == 0.0, (
+        f"actual=fixture precondition: n_2 must be exactly 0, got {n_i[2]!r}"
+    )
+
+    centroids = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
+    X = torch.randn(T, d_c)
+    alpha = 0.90
+
+    out = CentroidDriver(Phase.EMA_090).step(centroids, X, mask=mask)
+
+    # Closed form written out per expert rather than reusing the driver's
+    # `(mask.T @ X) / n_i` matmul, so this is a check and not a restatement.
+    expected = torch.stack([
+        (mask[:, e] @ X) / n_i[e] if float(n_i[e]) > 0.0 else centroids[e]
+        for e in range(N_e)
+    ])
+    expected = torch.nn.functional.normalize(
+        alpha * centroids + (1.0 - alpha) * expected, dim=-1
+    )
+    expected[2] = centroids[2]               # empty cell: bit-exact passthrough
+
+    # The band expert is the whole point; assert it alone so the failure
+    # message names the regime rather than a bare tensor delta.
+    band_delta = (out[0] - expected[0]).abs().max().item()
+    assert torch.allclose(out[0], expected[0], atol=1e-6, rtol=0.0), (
+        f"actual: expert 0 (n_0 = 0.375) is not the masked mean "
+        f"`Σ_t p_t,0 x_t / Σ_t p_t,0` (req-18); max|actual - closed form| = "
+        f"{band_delta!r}. A clamp_min(1.0) denominator under-scales m_0 by the "
+        f"factor n_0 = 0.375."
+    )
+    # The n_1 >= 1 regime must not move.
+    assert torch.allclose(out[1], expected[1], atol=1e-6, rtol=0.0), (
+        f"actual: expert 1 (n_1 = {float(n_i[1])}) diverged from the closed form; "
+        f"max|actual - closed form| = "
+        f"{(out[1] - expected[1]).abs().max().item()!r}"
+    )
+    assert torch.allclose(out, expected, atol=1e-6, rtol=0.0), (
+        f"actual max abs delta = {(out - expected).abs().max().item()!r}"
+    )
+    # Empty cell stays bit-exact (req-16 Invariant 1).
+    assert torch.equal(out[2], centroids[2]), (
+        "actual: expert 2 (n_2 = 0) moved; Invariant 1 requires bit-exact "
+        "preservation of the previous centroid"
+    )
+
+
 def test_empty_cell_falls_back_to_the_previous_centroid() -> None:
     """req-18 Invariant 1: when `n_i = 0`, `m_i` MUST be the previous `c_i^(t-1)`.
 
     A zero column would otherwise make the weighted sum `0/0`; the driver
-    guards the division with `clamp_min(1.0)` and then selects via
-    `torch.where`, so the fallback must be visible as "this expert did not
-    move" rather than "this expert collapsed to zero".
+    guards the denominator with `torch.where` and then selects the mean via a
+    second `torch.where`, so the fallback must be visible as "this expert did
+    not move" rather than "this expert collapsed to zero".
     """
     torch.manual_seed(0)
     N_e, d_c = 4, 8

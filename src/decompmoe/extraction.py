@@ -153,14 +153,28 @@ class CentroidDriver:
             # Empty-cell invariant (skeleton spec "Centroid Driver Semantic
             # Invariants" + Invariant 1): when n_i = 0, m_i must default
             # to the previous centroid c_i^(t-1) — NOT a direction-randomized
-            # 0/clamp_min(eps). `safe_n.clamp_min(1.0)` is used solely to
-            # guard the division against 0/0 NaN; the actual `mean` is
-            # selected via torch.where.
+            # 0/clamp_min(eps).
+            #
+            # `mask` is a SOFT assignment (see above), so n_i = Σ_t p_{t,i} is
+            # a real number that lies in (0, 1) for a dying expert. The
+            # denominator is therefore n_i itself wherever n_i > 0, with
+            # `torch.where` — not `clamp_min` — supplying the empty-cell guard:
+            #   (a) a `clamp_min(1.0)` denominator under-scales m_i by the
+            #       factor n_i inside (0, 1), producing neither the masked mean
+            #       of skeleton req-18 nor a guarded value. Only (1-alpha)·m_i
+            #       is scaled while alpha·c_i is not, so `candidate` is not an
+            #       overall rescaling and a unit-norm assertion cannot see it.
+            #   (b) the guard must hold in the BACKWARD pass as well: bare
+            #       `weighted / n_i` is 0/0 at n_i = 0, and division's backward
+            #       (grad/n_i and -grad·weighted/n_i²) is NaN there even when a
+            #       `torch.where` masks the forward value.
+            # For n_i >= 1 and for n_i == 0 this denominator is bit-identical
+            # to `n_i.clamp_min(1.0)`; it differs only inside (0, 1).
             weights = mask
             n_i = weights.sum(dim=0)
             weighted = weights.T @ X  # zero when n_i = 0
-            safe_n = n_i.clamp_min(1.0)
-            mean_n = weighted / safe_n.unsqueeze(-1)
+            denom = torch.where(n_i > 0, n_i, torch.ones_like(n_i))
+            mean_n = weighted / denom.unsqueeze(-1)
             mean = torch.where(n_i.unsqueeze(-1) > 0, mean_n, centroids)
             # Spherical re-projection invariant (Invariant 2): every EMA step
             # MUST enforce ‖c_i^(t+1)‖₂ ≡ 1.0. Near-zero candidate fallback
