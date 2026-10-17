@@ -35,7 +35,7 @@ rule let the same defect family be "fixed" five times by hand, each pass leaving
 
    The word-alignment and two-word constraints are load-bearing, not cosmetic. Without the first,
    the substring `-Driven ` (nine characters) of the heading `Five-Phase Time-Driven Schedule`
-   occurs inside `` `β^param`-driven traversal `` on the same line as a `Req 14` reference and
+   occurs inside `` `β^param`-driven traversal `` on the same line as a `wayfinder` `Req 14` reference and
    binds it, so a genuinely unbound reference is reported as bound. Without the second, the bare
    word `Resurrection` (twelve characters) binds the heading
    `Dead Expert Splitting Resurrection Perturbation Per-Expert Contract` from an ordinary
