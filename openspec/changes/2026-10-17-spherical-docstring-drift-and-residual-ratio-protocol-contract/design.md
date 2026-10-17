@@ -73,7 +73,10 @@ float32「`d_c = 4096` 首超」**复现**（1.125× > 1）；float32「`d_c = 1
 永久留在真相源里，恰好是本 change 要消灭的东西。
 **否决**删除该条目 —— 它在 P 下可测，删除会丢掉一个真实存在的现象。
 
-原值 `1.75×` 记录在本 `design.md` 与 change 的 `tasks.md` 里，**不进 `spec.md`**。
+原值记录在本 `design.md` 与 change 的 `tasks.md` 里。**注意「不进 `spec.md`」仅指 float32 的那个引用**：
+`req-19` 同一句里 float64 `d_c = 4096` 也写 `1.75×`，它在 P 下复现为 `1.750×`，按保真与 Non-goals
+**逐字保留**。apply 后真相源中应剩且仅剩一处 `1.75×`，即 float64 那处；因此**不得**用全局
+`grep -c '1.75×'` 断言旧值已清除，必须按子句定位。
 
 ### D4 — 删除 `sphere.py` 模块 docstring 的 `exactly 1.0`，与同文件函数 docstring 统一
 

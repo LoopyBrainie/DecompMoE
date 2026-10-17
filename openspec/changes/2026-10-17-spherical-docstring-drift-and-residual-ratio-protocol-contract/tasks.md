@@ -9,7 +9,9 @@
 - [ ] 0.1 `scripts/census_req_citations.py` 的 stdout 改为 UTF-8：`sys.stdout.reconfigure(encoding="utf-8")`，
   仅在控制台确实不接受时才降级 `errors="replace"`。当前实现在 GBK 控制台打印 `∧` 时抛
   `UnicodeEncodeError`，在打印完基线数字后非零退出。Verify: `uv run python scripts/census_req_citations.py .`
-  退出码 0，且输出末段同时含 `wayfinder` 与 `decompmoe-skeleton` 两段完整清单。依据 `design.md` D7。
+  退出码为 0，且输出含 `bound` 与 `UNBOUND` 两个计数行——**末尾不得被 `UnicodeEncodeError` 截断**
+  （断言只锁定「退出码可信 + 计数完整」这一实质，不锁定逐能力清单的排版格式：那部分输出形状由
+  `req-gov-6` 那条 change 的重写拥有，不属本 change 写集合）。依据 `design.md` D7。
 - [ ] 0.2 恢复 `wayfinder/tickets/WF-1.md` 两处 `(historical, …)` 标注，**正文被取代的旧值 `1/128` 不动**。
   当前 hunk 只删标注、留旧值，制造 `CLAUDE.md` §8 第三条污染通道且无门禁覆盖。Verify:
   `grep -c 'historical, threshold 1/128 at N_e=64' wayfinder/tickets/WF-1.md` 返回 2。依据 `design.md` D8。
@@ -35,11 +37,20 @@
 - [ ] 1.3 **三分支处置规则（apply 时逐条对照 `req-19` 的每个引用值执行，不得跳过）**：在 P 下复现 →
   保持并标注属于 P；在 P 下可测但不复现 → 按 P 重述并在 `design.md` 记录原值；在 P 下不可测 →
   **删除该引用值并在原处标注「未测」，不得保留旧值**。本轮实测落进中间分支的仅 float32
-  `d_c = 16384` 一条。Verify: `grep -c '3.00×' openspec/specs/decompmoe-skeleton/spec.md` 返回 1（float64 保留），
-  且 `grep -c '1.75×' openspec/specs/decompmoe-skeleton/spec.md` 返回 0（原值已不在真相源内）。
+  `d_c = 16384` 一条（原引用 `1.75×`，P 下为 `2.00×`）。
+  **该条只对 float32 子句生效**——同一句中的 float64 `d_c = 4096` 也写 `1.75×`，但 P 下复现为
+  `1.750×`，按保真与 Non-goals 逐字保留。**因此不得用全局 `grep -c '1.75×'` 计数来断言旧值已清除**：
+  apply 后真相源中仍应剩且仅剩一处 `1.75×`，即 float64 的那处。
+  Verify（按子句定位，四条全过）：`grep -cF 'float32 first exceeds at `d_c = 4096` and reaches `2.00×` at `d_c = 16384`' openspec/specs/decompmoe-skeleton/spec.md` 返回 1；
+  `grep -cF 'float32 first exceeds at `d_c = 4096` and reaches `1.75×`' openspec/specs/decompmoe-skeleton/spec.md` 返回 0；
+  `grep -cF '`1.75×` at `d_c = 4096` and `3.00×` at `d_c = 16384` (float64' openspec/specs/decompmoe-skeleton/spec.md` 返回 1；
+  `grep -cF '`3.00×` at `d_c = 16384` (float64' openspec/specs/decompmoe-skeleton/spec.md` 返回 1。
 - [ ] 1.4 把守护测试的宽度集扩到协议 P 的完整宽度（含 `d_c = 16384`，两种 dtype），
   并使测试循环结构与 P 逐字对应。**只放宽不收紧**：既有 `worst <= dim * eps` 与 MVP 4-ulp 包络断言
-  保持原样。Verify: `uv run pytest tests/test_sphere.py -q` 全绿，且 `grep -c '16384' tests/test_sphere.py` 返回非 0。
+  保持原样。Verify: `uv run pytest tests/test_sphere.py -q` 全绿，且
+  `grep -cE '^\s*dims = \([^)]*16384' tests/test_sphere.py` 返回 1。
+  **不得写成宽泛的 `grep -c '16384'`**——该字面量当前已由 1463 行的注释命中（实测返回 1），
+  宽泛断言会在任务完全未做时照样通过。
 - [ ] 1.5 协议 P 的复算脚本化，使引用值可被独立重演。Verify: 在 `HEAD` 上以该脚本复算，
   float64 的 `512 / 1024 / 4096 / 16384` 四项输出 `1.000× / 1.125× / 1.750× / 3.000×`，
   float32 的 `4096 / 16384` 两项输出 `1.125× / 2.000×`；任一项不符即为协议陈述与实现脱钩。
@@ -57,7 +68,8 @@
 - [ ] 2.3 `G'` 与 `g''` 的实测值收敛到 `tests/test_sphere.py` 单一真值来源，
   `src/decompmoe/sphere.py` 引用之；两处旧值 `0.488436` 与 `-24.6236` 一并清除。
   Verify: `grep -c '0.488436' src/decompmoe/sphere.py` 返回 0，`grep -c '24.6236' tests/test_sphere.py` 返回 0，
-  且 `grep -c "G'(\(θ₀\|theta0\))" src/decompmoe/sphere.py` 与 `grep -c "G'(\(θ₀\|theta0\))" tests/test_sphere.py` 之和为 1。依据 `design.md` D6。
+  且 `grep -c "G'(\(θ₀\|theta0\))" tests/test_sphere.py` 返回 1（实测值所在），而两文件该字面量之和为 1
+  ——两者同时成立即推出 `src/decompmoe/sphere.py` 为 0，即 `src` 只引用、不再自存第二份实测值。依据 `design.md` D6。
 - [ ] 2.4 更新 `src/decompmoe/sphere.py` 历史注记中的陈旧引用值。**该注记「无符号变化」的结论本身正确，
   MUST 保留**——它记录的正是「符号变化来自误差曲线而非 `G`」这一已退役的伪发现。Verify:
   `grep -c '2.4567645' src/decompmoe/sphere.py` 返回 0，且结论句仍在。
@@ -74,7 +86,10 @@
   末行含 `GATE OK` 且退出码 0。
 - [ ] 3.4 归档后校验台账与锚点（`req-gov-10`；**禁止重跑 archive**，anchor 丢失须手术式补回）。Verify:
   `uv run python scripts/run_gates.py anchor-ledger --verify .audit/anchor-ledger-spherical-drift.json` 退出 0；
-  且 `uv run python scripts/run_gates.py --specs` 末行含 `74 anchor(s) across 3 capabilit(ies)`。
+  且 `uv run python scripts/run_gates.py --change 2026-10-17-spherical-docstring-drift-and-residual-ratio-protocol-contract`
+  的 `anchor coverage` 门禁行含 `74 anchor(s) across 3 capabilit(ies)`。
+  **注**：`run_gates.py` **没有** `--specs` flag（实测 `unrecognized arguments: --specs` 并退出 2），
+  不得写成 `run_gates.py --specs`；anchor 覆盖由上述门禁行给出。
 - [ ] 3.5 确认未越界写入。Verify: `git diff --stat` 不含 `openspec/specs/governance/spec.md`、
   `openspec/specs/wayfinder/spec.md`、`CLAUDE.md` 或 `scripts/lint_*.py`。
 
