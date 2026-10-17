@@ -3,6 +3,8 @@
 > **主键约定**：站点一律以**内容锚点**（该行必现的引文短语）定位，行号仅作 apply 时的辅助。
 > 依据：`design.md` D5 —— 侦察期间实测 `wayfinder/spec.md` 的行 `826` 在同一会话内变为 `844`
 > （另一 session 正在应用 `2026-10-16-centroid-driver-…`）。行号键入本文件即会过期。
+> **引号纪律**：Verify 命令一律用单引号包裹**不含反引号**的子串；含反引号的内容锚点只用于人工定位，
+> 不得直接嵌入命令，否则命令无法执行。
 
 ## 0. 前置闸门
 
@@ -20,7 +22,7 @@
 
 - [ ] 2.1 新增 `scripts/lint_req_gov_6_citation.py`，实现 C5（标题绑定）与 C6（歧义上报）。复用 `lint_no_line_pointers.py` 的 `RE_REF_HASH`(`:127`) / `RE_REF_PLAIN`(`:143`) / `RE_REF_WORD`(`:147`) / `capability_of_spec`(`:256`) / `resolve_capability`(`:476`) / `classify_ambiguous`(`:551`)，不得另起一套 id 解析。Verify: `grep -c 'from lint_no_line_pointers import\|import lint_no_line_pointers' scripts/lint_req_gov_6_citation.py` 返回 1。
 - [ ] 2.2 lint 摘要**同时打印 judged 总数、C5 失败数、ambiguous 数与分类原因**，不得只打印被跳过的计数。Verify: `uv run python scripts/lint_req_gov_6_citation.py` 的输出含 `judged` 与 `ambiguous` 两个数字。
-- [ ] 2.3 **先跑基线**：在迁移前的树上运行，记录 C5 失败数。Verify: 输出中 `C5` 计数为 **42**。若不是 42，停止并重新清点站点。
+- [ ] 2.3 **先跑基线**：在迁移前的树上运行，记录 C5 失败数。Verify: 输出中 `C5` 计数为 **42**。若不是 42，停止并重新清点站点——清点命令见下方 §4–§5 的逐站点清单，以及 `design.md` Context 表的复算命令。
 - [ ] 2.4 确认 `CLAUDE.md` 未被修改（lint 按 glob 自动发现）。Verify: `git diff --stat CLAUDE.md` 为空，且 `uv run python scripts/run_gates.py` 的发现行显示 `8 lint(s)`。
 
 ## 3. 三处指向错误的引用（最高优先）
@@ -29,7 +31,7 @@
 
 - [ ] 3.1 `wayfinder` req-9（Standard SwiGLU FFN Expert）——内容锚点 `aligned with Req 10 guarantee (3)`：把 `Req 10` 改为 `Req 21`，并补上 `Req 21` 的标题 `No Shared Expert (Pure Geometric Routing)`。该保证 (3) `alignment with Mixtral's active-parameter accounting` 的唯一现行定义处在 req-21；req-10 是 Territory Seeding Deferred Contract。Verify: `grep -c 'aligned with Req 10 guarantee' openspec/specs/wayfinder/spec.md` 返回 0，且 `grep -c 'aligned with Req 21 guarantee' openspec/specs/wayfinder/spec.md` 返回 1。
 - [ ] 3.2 `wayfinder` req-31（Forward Formula Numerical Verification）——内容锚点 `in Req 8 / Req 10 MUST hold bit-exactly`：把 `Req 10` 改为 `Req 21 No Shared Expert (Pure Geometric Routing)`，**`Req 8` 保留不动**（`wayfinder` req-8「Top-K Sparse Mask With Local Softmax Gating」确实定义了同一前向公式，删它会制造新缺陷）。Verify: `grep -c 'in Req 8 / Req 10 MUST hold bit-exactly' openspec/specs/wayfinder/spec.md` 返回 0，且 `grep -c 'Req 8' openspec/specs/wayfinder/spec.md` ≥ 2。
-- [ ] 3.3 `decompmoe-skeleton` req-10（Standard SwiGLU Expert With No Shared Branch）——内容锚点 `Matches master \`wayfinder\` Req 9 / Req 10 verbatim.`：把 `Req 10` 改为 `Req 21`。**`Req 9` 保留不动**（wayfinder req-9 确为 SwiGLU）。Verify: `grep -c 'wayfinder` Req 9 / Req 10 verbatim' openspec/specs/decompmoe-skeleton/spec.md` 返回 0。
+- [ ] 3.3 `decompmoe-skeleton` req-10（Standard SwiGLU Expert With No Shared Branch）——内容锚点 `Matches master \`wayfinder\` Req 9 / Req 10 verbatim.`：把 `Req 10` 改为 `Req 21`。**`Req 9` 保留不动**（wayfinder req-9 确为 SwiGLU）。Verify: `grep -c 'Req 9 / Req 10 verbatim' openspec/specs/decompmoe-skeleton/spec.md` 返回 0（刻意避开含反引号的锚点串，否则命令无法执行）。
 - [ ] 3.4 迁移后 `wayfinder` 与 `decompmoe-skeleton` 中**不应再有指向 req-10 的引用**。Verify: `grep -c 'Req 10' openspec/specs/wayfinder/spec.md` 返回 0，`grep -c 'Req 10' openspec/specs/decompmoe-skeleton/spec.md` 返回 0。
 
 ## 4. `wayfinder` 其余 24 处补绑定
