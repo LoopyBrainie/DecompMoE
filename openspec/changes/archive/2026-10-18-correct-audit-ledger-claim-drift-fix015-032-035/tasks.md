@@ -27,7 +27,7 @@
 - [x] 3.1 全量门禁通过。Verify: `uv run python scripts/run_gates.py --change 2026-10-18-correct-audit-ledger-claim-drift-fix015-032-035` 退出 0 且末行 `GATE OK`（实测 8 个 lint 全 PASS、两次 `openspec validate` PASS、`anchor coverage (74 anchor(s) across 3 capabilit(ies))`、`pytest — 584 passed, 1 skipped`）。
 - [x] 3.2 change 校验。Verify: `openspec validate 2026-10-18-correct-audit-ledger-claim-drift-fix015-032-035 --type change --strict` 退出 0 且无 ERROR。
 - [x] 3.3 anchor 账本未变动。Verify: `uv run python scripts/run_gates.py anchor-ledger --verify` 退出 0。
-- [ ] 3.4 归档按五步走（`req-gov-10`）：写账本 → 归档 → 比对 → 手术式补回 → 复测。**禁止重跑 archive** 修复被吞的 anchor。Verify: 见下方执行记录。
+- [x] 3.4 归档按五步走（`req-gov-10`）：写账本 → 归档 → 比对 → 手术式补回 → 复测。**禁止重跑 archive** 修复被吞的 anchor。Verify: 见下方执行记录 §5.4。
 
 ### 3.1.1 门禁首轮报红及其修复（记此以免重犯）
 
@@ -67,3 +67,33 @@
 - 其 `## Impact` 自陈「**不触碰**：`openspec/specs/**`……」。
 
 故不存在「合并后的 spec」可改 —— 台账的三条声明不在任何 spec 里。**用户诉求的实质**（走规范管线而非裸改归档证据）由本 change 承接：新建一个同样 `skip_specs` 的 change，把更正写进受追踪的 `evidence/`，而台账那一半因 `.audit/**` 不受版本控制，在本 change 之外就地留痕。
+
+### 5.4 归档五步的实际执行
+
+| 步 | 动作 | 结果 |
+|---|---|---|
+| 1 写账本 | `anchor-ledger --write … --change <name>` | 74 anchor / 3 capability / 0 declared-new，**baseline: worktree (dirty)** |
+| 2 归档 | `openspec archive <name> --yes` | 退出 0；非阻断警告：Why 段超 1000 字符、任务 13/14 |
+| 3 比对 | `anchor-ledger --verify …` | **退出 2**（见 5.4.1） |
+| 4 补回 | —— | **无需补回**（见 5.4.2） |
+| 5 复测 | 全量 `run_gates.py` | `GATE OK`，退出 0 |
+
+#### 5.4.1 首轮比对退出 2 是「无法判定」而非「违规」
+
+首轮账本记的是 `baseline: worktree (dirty)` —— 因为写账本时工作树尚未静默（change 目录未入库）。`anchor-ledger --verify` 只能从 head 重建基线，故对该条目既不能判 pass 也不能判 violation，退出 2。
+
+这正是 `CLAUDE.md` §3 区分 exit 1 与 exit 2 的同一个道理：**「通过」与「不知道」不可混读**。处置不是重跑 archive，而是先把工作树静默（提交），再以 head 基线重写账本 —— 重跑后 `74 anchor(s) intact, 0 declared-new`，退出 0。
+
+#### 5.4.2 第 4 步无需补回，且这是构造性的而非运气
+
+两条独立证据表明没有任何 anchor 被吞：
+
+1. `git diff HEAD -- openspec/specs/` 为**空输出** —— 三份 spec 与 `5c27452` 逐字节相同；
+2. 归档后的 change 目录**无 `specs/` 子目录** —— 零 delta，与 `skip_specs: true` 一致。
+
+即本 change 在结构上不具备吞 anchor 的能力，与 `.openspec.yaml` 注释里的判断相符。
+
+#### 5.4.3 两条未处置的归档时警告
+
+- `openspec archive` 报 **Why 段超 1000 字符**（非阻断）。本轮不追改已归档的 `proposal.md`：该字段只是风格提示，且先例 `archive/2026-10-15-audit-ledger-rebaseline-and-selfdefect-correction/proposal.md` 的 Why 段同样远超此限。若日后认为该限值有意义，应在 `design.md` 里先定标准再统一处理，而非逐条打补丁。
+- 归档时提示 **13/14 任务完成**，即第 3.4 项自身。它在归档命令执行时必然仍为未勾选（它描述的就是这次归档），故该提示是预期的，不是漏做。
