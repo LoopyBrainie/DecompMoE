@@ -83,6 +83,6 @@
       "req-9": "Standard SwiGLU FFN Expert"
     }
   },
-  "worktree_digest": "b1d1c9c54a0953dbb328a1113fa273416daffce672fcd6dcd0db318df4be4c06",
-  "written_at_head": "01ffa0ab6cd2b7c3f2c35e3796c2ca15ebc0c2a5"
+  "worktree_digest": null,
+  "written_at_head": "e162f756435d3fc80f6c0c5d1caef75d3d470475"
 }
