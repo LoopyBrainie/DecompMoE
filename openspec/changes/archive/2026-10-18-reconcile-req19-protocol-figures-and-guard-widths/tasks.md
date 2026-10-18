@@ -38,12 +38,12 @@
   `argument --verify: expected one argument` 并退出 2）。Verify:
   `uv run python scripts/run_gates.py anchor-ledger --write .audit/anchor-ledger-req19-reconcile.json` 退出 0。
 - [x] 3.3 归档前门禁。Verify: `uv run python scripts/run_gates.py` 末行含 `GATE OK` 且退出码 0。
-- [ ] 3.4 归档后校验台账与锚点（`req-gov-10`；**禁止重跑 archive**，anchor 丢失须手术式补回）。
+- [x] 3.4 归档后校验台账与锚点（`req-gov-10`；**禁止重跑 archive**，anchor 丢失须手术式补回）。
   Verify: `uv run python scripts/run_gates.py anchor-ledger --verify .audit/anchor-ledger-req19-reconcile.json`
   退出 0；且 `uv run python scripts/run_gates.py` 的 `anchor coverage` 门禁行含
   `74 anchor(s) across 3 capabilit(ies)`。
   **注**：`run_gates.py` 没有 `--specs` flag，不得写成 `run_gates.py --specs`。
-- [ ] 3.5 确认未越界写入。Verify: `git diff --stat` 不含 `tests/`、`src/`、`scripts/lint_*.py`、
+- [x] 3.5 确认未越界写入。Verify: `git diff --stat` 不含 `tests/`、`src/`、`scripts/lint_*.py`、
   `openspec/specs/wayfinder/spec.md`、`openspec/specs/governance/spec.md`、`CLAUDE.md`。
 
 ## 明确不做（Non-goals）
