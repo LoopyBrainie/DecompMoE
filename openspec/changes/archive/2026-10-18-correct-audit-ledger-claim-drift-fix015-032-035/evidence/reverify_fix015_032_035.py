@@ -35,7 +35,27 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[4]
+
+def _find_repo() -> Path:
+    """Locate the repository root by walking up to a marker.
+
+    Deliberately NOT `parents[N]`.  This file moved one directory deeper when
+    its change was archived (`openspec/changes/<name>/` ->
+    `openspec/changes/archive/<name>/`), which silently repointed a positional
+    `parents[4]` from the repository root to `openspec/` and made the archived
+    script fail on its first git call.  A positional derivation is only correct
+    for the exact directory depth it was written at; a marker search is correct
+    wherever the file ends up.  This is the same trap `00-provenance.md` §9
+    records for lint-script copies.
+    """
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / ".git").exists() and (parent / "openspec" / "specs").is_dir():
+            return parent
+    raise RuntimeError(f"repository root not found above {here}")
+
+
+REPO = _find_repo()
 
 # Revs whose values are quoted in the ledger.  HEAD is the measurement point;
 # the other two are the pins the ledger text itself names.
@@ -56,19 +76,23 @@ RE_UNCHECKED = re.compile(r"^[ \t]*-[ \t]+\[[ \t]\][ \t]", re.M)
 RE_UNCHECKED_LOOSE = re.compile(r"- \[ \]")
 
 
-def git(*args, binary=False):
+def _git_bytes(*args) -> bytes:
     proc = subprocess.run(
         ["git", "-C", str(REPO), *args], capture_output=True, check=True
     )
-    return proc.stdout if binary else proc.stdout.decode("utf-8", "replace")
+    return proc.stdout
 
 
-def tracked_files(rev):
+def git(*args) -> str:
+    return _git_bytes(*args).decode("utf-8", "replace")
+
+
+def tracked_files(rev: str) -> list[str]:
     return git("ls-tree", "-r", "--name-only", rev).splitlines()
 
 
-def blob(rev, path):
-    return git("cat-file", "blob", f"{rev}:{path}", binary=True)
+def blob(rev: str, path: str) -> bytes:
+    return _git_bytes("cat-file", "blob", f"{rev}:{path}")
 
 
 def section(title):
@@ -78,15 +102,45 @@ def section(title):
     print("=" * 74)
 
 
+def expected_replacements(data: bytes, subparts) -> int:
+    """How many U+FFFD `decode('utf-8','replace')` yields as REPLACEMENTS.
+
+    Counting U+FFFD in the decoded string is not the same number: an intact
+    `EF BF BD` triple is a perfectly legal encoding of U+FFFD and decodes to a
+    real character, not to a replacement.  Subtract those, so the cross-check
+    below compares like with like.
+    """
+    total = data.decode("utf-8", "replace").count("�")
+    damaged = set()
+    for start, end, _ in subparts:
+        damaged.update(range(start, end))
+    literal = sum(
+        1
+        for i in range(len(data) - 2)
+        if data[i:i + 3] == b"\xef\xbf\xbd"
+        and not any(k in damaged for k in range(i, i + 3))
+    )
+    return total - literal
+
+
 def invalid_subparts(data):
     """Maximal invalid UTF-8 subparts, as (start, end, reason).
 
     Python reports only the FIRST failure, so it cannot answer "how many places
-    is this file damaged".  Replacements also cannot: one damaged sequence may
+    is this file damaged".  Replacements cannot either: one damaged sequence may
     yield one or several U+FFFD depending on how many of its bytes survived, and
     a byte census of 0x3F silently misses damage that involves no 0x3F.  This
     walks the encoding instead, so the damage census is a property of the bytes
     rather than of the replacement policy.
+
+    Semantics are Unicode 15 Table 3-7 maximal subparts: consume every byte that
+    is still a legal continuation of the current lead, and STOP before the first
+    byte that is not.  The offending byte therefore belongs to whatever follows,
+    not to the subpart -- `e6 ae 3f` is the subpart `e6 ae`, not `e6 ae 3f`.
+
+    The defining property, asserted by the caller over every tracked blob, is
+    that this returns exactly as many subparts as the input has U+FFFD under
+    `decode('utf-8', 'replace')`.
     """
     out = []
     i, n = 0, len(data)
@@ -95,36 +149,44 @@ def invalid_subparts(data):
         if lead < 0x80:
             i += 1
             continue
+        # (continuations required, first-byte range).  Only E0/ED/F0/F4 have a
+        # first-byte range narrower than 80..BF; the remaining bytes of every
+        # sequence are always 80..BF.
         if 0xC2 <= lead <= 0xDF:
-            need, lo = 1, 0x80
-        elif 0xE0 <= lead <= 0xEF:
-            need, lo = 2, 0xA0 if lead == 0xE0 else 0x80
-        elif 0xF0 <= lead <= 0xF4:
-            need, lo = 3, 0x90 if lead == 0xF0 else 0x80
+            need, first = 1, (0x80, 0xBF)
+        elif lead == 0xE0:
+            need, first = 2, (0xA0, 0xBF)
+        elif 0xE1 <= lead <= 0xEC or lead in (0xEE, 0xEF):
+            need, first = 2, (0x80, 0xBF)
+        elif lead == 0xED:
+            need, first = 2, (0x80, 0x9F)   # excludes D800..DFFF surrogates
+        elif lead == 0xF0:
+            need, first = 3, (0x90, 0xBF)   # excludes overlong 80..8F
+        elif 0xF1 <= lead <= 0xF3:
+            need, first = 3, (0x80, 0xBF)
+        elif lead == 0xF4:
+            need, first = 3, (0x80, 0x8F)   # excludes > U+10FFFF
         else:
-            out.append((i, i + 1, "stray byte"))
+            # C0, C1, F5..FF and stray continuations are each a lone subpart.
+            out.append((i, i + 1, "invalid lead byte"))
             i += 1
             continue
-        j, broken = i + 1, None
+        j = i + 1
+        broken = None
         for k in range(need):
             if j >= n:
                 broken = "truncated at EOF"
                 break
-            if not lo <= data[j] <= 0xBF:
-                broken = "truncated/invalid"
+            byte = data[j]
+            lo, hi = first if k == 0 else (0x80, 0xBF)
+            if not lo <= byte <= hi:
+                broken = ("invalid continuation range"
+                          if not 0x80 <= byte <= 0xBF else "not a continuation")
                 break
-            if k == 0 and lead in (0xE0, 0xED, 0xF0, 0xF4):
-                ceiling = {0xE0: 0x9F, 0xED: 0x9F,
-                           0xF0: 0x8F, 0xF4: 0x8F}[lead]
-                if data[j] > ceiling:
-                    broken = "overlong/surrogate"
-                    break
             j += 1
         if broken:
-            out.append((i, j + 1, broken))
-            i = max(i + 1, j)
-        else:
-            i = j
+            out.append((i, j, broken))
+        i = j
     return out
 
 
@@ -140,9 +202,12 @@ def main():
     section("FIX-015  strict-UTF-8 census of every tracked blob")
     names = tracked_files("HEAD")
     bad = []
+    scanned: list[bytes] = []
     for name in names:
+        raw = blob("HEAD", name)
+        scanned.append(raw)
         try:
-            blob("HEAD", name).decode("utf-8")
+            raw.decode("utf-8")
         except UnicodeDecodeError:
             bad.append(name)
     print(f"tracked blobs scanned at HEAD : {len(names)}")
@@ -150,15 +215,35 @@ def main():
     for name in bad:
         print(f"  -> {name}")
 
+    # Cross-check the two independent instruments over the same blob set.  The
+    # census above uses the standard decoder; `invalid_subparts` re-derives the
+    # same verdict from the encoding rules.  They MUST agree on the blob set,
+    # and the per-blob subpart count MUST equal that blob's U+FFFD count.
+    # Holding two instruments over one corpus without reconciling them is how a
+    # defective scanner survives review: the first version of this function
+    # mis-reported every well-formed 4-byte sequence as damaged and no gate
+    # noticed, because nothing ever asked the two to agree.
+    disagree, subpart_mismatch = [], []
+    for name, raw in zip(names, scanned, strict=True):
+        subs = invalid_subparts(raw)
+        if bool(subs) != (name in bad):
+            disagree.append(name)
+        if len(subs) != expected_replacements(raw, subs):
+            subpart_mismatch.append(name)
+    print(f"instruments disagree on blob set : {len(disagree)}")
+    print(f"subpart count != replacement count: {len(subpart_mismatch)}")
+    for name in disagree + subpart_mismatch:
+        print(f"  !! {name}")
+
     section("FIX-015  the failing blob, measured")
     data = blob("HEAD", CORRUPT_PATH)
     oid = git("rev-parse", f"HEAD:{CORRUPT_PATH}").strip()
     print(f"path            : {CORRUPT_PATH}")
     print(f"blob OID        : {oid}")
     print(f"byte length     : {len(data)}")
-    print(f"LF count        : {data.count(chr(10).encode())}")
-    print(f"CR count        : {data.count(chr(13).encode())}")
-    print(f"ends with LF    : {data.endswith(chr(10).encode())}")
+    print(f"LF count        : {data.count(b'\n')}")
+    print(f"CR count        : {data.count(b'\r')}")
+    print(f"ends with LF    : {data.endswith(b'\n')}")
     print(f"splitlines      : {len(data.splitlines())}")
     try:
         data.decode("utf-8")
@@ -169,20 +254,27 @@ def main():
 
     # The ledger's location line names offset 32 only.  Count every damage site
     # instead.  Counting 0x3F bytes is NOT sufficient: the file also carries one
-    # damage site with no 0x3F in it (a sequence truncated by end-of-file), so the
-    # byte census and the damage census differ by one.  Scan for maximal invalid
-    # subparts and classify each one by what is actually wrong with it.
+    # damage site with no 0x3F in it (a sequence truncated by end-of-file), so
+    # the byte census and the damage census differ by one.  Scan for maximal
+    # invalid subparts and classify each by what is actually wrong with it.
     subparts = invalid_subparts(data)
     qmark = {i for i, byte in enumerate(data) if byte == 0x3F}
-    substituted = [s for s, e, _ in subparts if any(s < i < e for i in qmark)]
-    truncated = [s for s, e, _ in subparts if not any(s < i < e for i in qmark)]
+    # A subpart is followed-by-a-substituted-continuation when the byte sitting
+    # immediately after it is 0x3F -- i.e. that byte is where the sequence's next
+    # continuation byte belonged.  It is NOT "inside" the subpart: maximal-subpart
+    # semantics stop before a non-continuation, which is precisely what makes the
+    # subpart ill-formed.
+    substituted = [s for s, e, _ in subparts if e < len(data) and data[e] == 0x3F]
+    truncated = [s for s, e, _ in subparts if not (e < len(data) and data[e] == 0x3F)]
     print(f"0x3F byte census          : {len(qmark)}")
     print(f"maximal invalid subparts  : {len(subparts)}")
-    print(f"  of which 0x3F-substituted : {len(substituted)}")
-    print(f"  of which end-truncated    : {len(truncated)}")
+    print(f"  followed by a 0x3F        : {len(substituted)}")
+    print(f"  truncated at EOF         : {len(truncated)}")
+    print(f"replacement cross-check  : "
+          f"{expected_replacements(data, subparts)}")
     print("first 6 subparts (start, end, reason, bytes):")
     for start, end, reason in subparts[:6]:
-        print(f"  ({start},{end}) {reason:<20} {data[start:end]!r}")
+        print(f"  ({start},{end}) {reason:<24} {data[start:end]!r}")
     tail = subparts[-1]
     print(f"last subpart : {tail[0]},{tail[1]} {data[tail[0]:tail[1]]!r}")
     print(f"context @32  : {data[24:48]!r}")
@@ -280,6 +372,14 @@ def main():
     # change is normally referred to by its bare directory name, so the bare-name
     # row is the one a reader will recognise; the full-path row is reported too
     # so the choice is visible rather than implied.
+    #
+    # The count is also SELF-REFERENTIAL: this change's own files name both
+    # directories in order to document them, so every mention written here raises
+    # the number reported here.  Measured once: HEAD gave 193 before this change
+    # existed and 207 after, the whole delta being this change's own 14 mentions.
+    # The row a reader wants is therefore the one excluding this change.
+    change_dir = Path(__file__).resolve().parent.parent
+    own = change_dir.relative_to(REPO).as_posix()
     for label, make in (("bare change name", lambda s: s.rsplit("/", 1)[-1]),
                         ("full path", lambda s: s)):
         for rev in REVS:
@@ -288,17 +388,31 @@ def main():
                 out = git("grep", "-o", "-F", make(shell), rev)
                 row.append(len(out.splitlines()) if out else 0)
             print(f"{label:<18} {rev:<9} occurrences : {row}  sum={sum(row)}")
+    print(f"(excluding this change's own directory: {own})")
+    for label, make in (("bare change name", lambda s: s.rsplit("/", 1)[-1]),
+                        ("full path", lambda s: s)):
+        row = []
+        for shell in SHELLS:
+            out = git("grep", "-o", "-F", make(shell), "HEAD", "--", ".",
+                      f":(exclude){own}")
+            row.append(len(out.splitlines()) if out else 0)
+        print(f"{label:<18} HEAD      occurrences : {row}  sum={sum(row)}"
+              f"   <- self-excluded")
 
     section("CFL-012  tracked active (unarchived) changes")
     for rev in REVS:
         out = git("ls-tree", "-r", "--name-only", rev, "--", "openspec/changes")
         active = [n for n in out.splitlines()
                   if not n.startswith("openspec/changes/archive/")]
-        dirs = sorted({n.split("/")[2] for n in active
-                       if n.count("/") >= 2})
+        # Only entries nested under a change directory name a change; a file
+        # sitting directly in openspec/changes/ (README.md) is not a directory.
+        dirs = sorted({n.split("/")[2] for n in active if n.count("/") >= 3})
+        loose = [n for n in active if n.count("/") < 3]
         print(f"{rev:<9} files outside archive/ : {len(active)}")
         for d in dirs:
-            print(f"             {d}")
+            print(f"             change: {d}")
+        for f in loose:
+            print(f"             loose file (not a change): {f}")
 
     print()
     print("=" * 74)

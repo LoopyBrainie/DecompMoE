@@ -1,13 +1,15 @@
 repository : D:\myProject\DecompMoE
-HEAD       : 5c27452  (296 commits)
-worktree   : 1 row(s) from `git status --porcelain`
+HEAD       : a7bd0ca  (298 commits)
+worktree   : 2 row(s) from `git status --porcelain`
 
 ==========================================================================
 FIX-015  strict-UTF-8 census of every tracked blob
 ==========================================================================
-tracked blobs scanned at HEAD : 886
+tracked blobs scanned at HEAD : 894
 strict-decode failures        : 1
   -> openspec/changes/archive/2026-09-23-07-fix-spec-territory-seeding-phase-0/tasks.md
+instruments disagree on blob set : 0
+subpart count != replacement count: 0
 
 ==========================================================================
 FIX-015  the failing blob, measured
@@ -22,16 +24,17 @@ splitlines      : 146
 strict decode   : UnicodeDecodeError start=32 end=34 reason='invalid continuation byte'
 0x3F byte census          : 125
 maximal invalid subparts  : 126
-  of which 0x3F-substituted : 125
-  of which end-truncated    : 1
+  followed by a 0x3F        : 125
+  truncated at EOF         : 1
+replacement cross-check  : 126
 first 6 subparts (start, end, reason, bytes):
-  (32,35) truncated/invalid    b'\xe6\xae?'
-  (58,61) truncated/invalid    b'\xe5\x90?'
-  (127,130) truncated/invalid    b'\xe8\x84?'
-  (314,317) truncated/invalid    b'\xe8\xa1?'
-  (985,988) truncated/invalid    b'\xe4\xb8?'
-  (1007,1010) truncated/invalid    b'\xe5\x85?'
-last subpart : 15318,15321 b'\xef\xbc'
+  (32,34) invalid continuation range b'\xe6\xae'
+  (58,60) invalid continuation range b'\xe5\x90'
+  (127,129) invalid continuation range b'\xe8\x84'
+  (314,316) invalid continuation range b'\xe8\xa1'
+  (985,987) invalid continuation range b'\xe4\xb8'
+  (1007,1009) invalid continuation range b'\xe5\x85'
+last subpart : 15318,15320 b'\xef\xbc'
 context @32  : b'er spec \xe6\xae?(2 MODIFIED +'
 every 0x3F is byte 3 of a 3-byte sequence : True
 distinct lead bytes : ['0xe2', '0xe3', '0xe4', '0xe5', '0xe6', '0xe7', '0xe8'] (all in the CJK range)
@@ -40,8 +43,8 @@ len(decode('utf-8','replace')) : 13971
 ==========================================================================
 FIX-032  unchecked boxes in archived tasks.md
 ==========================================================================
-archived change dirs (tracked) : 113
-archived tasks.md files        : 113
+archived change dirs (tracked) : 114
+archived tasks.md files        : 114
 changes with >=1 unchecked box : 32
 unchecked, anchored regex      : 167
 unchecked, unanchored literal  : 169
@@ -88,22 +91,25 @@ ignored probes : 0 of 12
 ==========================================================================
 FIX-035  how many references point at them
 ==========================================================================
-bare change name   HEAD      occurrences : [138, 55]  sum=193
+bare change name   HEAD      occurrences : [145, 62]  sum=207
 bare change name   dde0e1d   occurrences : [131, 47]  sum=178
 bare change name   34b445a   occurrences : [131, 47]  sum=178
-full path          HEAD      occurrences : [52, 30]  sum=82
+full path          HEAD      occurrences : [59, 37]  sum=96
 full path          dde0e1d   occurrences : [51, 27]  sum=78
 full path          34b445a   occurrences : [51, 27]  sum=78
+(excluding this change's own directory: openspec/changes/archive/2026-10-18-correct-audit-ledger-claim-drift-fix015-032-035)
+bare change name   HEAD      occurrences : [138, 55]  sum=193   <- self-excluded
+full path          HEAD      occurrences : [52, 30]  sum=82   <- self-excluded
 
 ==========================================================================
 CFL-012  tracked active (unarchived) changes
 ==========================================================================
 HEAD      files outside archive/ : 1
-             README.md
+             loose file (not a change): openspec/changes/README.md
 dde0e1d   files outside archive/ : 0
 34b445a   files outside archive/ : 10
-             2026-10-04-a8-doc-closure
-             2026-10-04-phase2-gamma-reset-ramp-closure
+             change: 2026-10-04-a8-doc-closure
+             change: 2026-10-04-phase2-gamma-reset-ramp-closure
 
 ==========================================================================
 Re-measurement complete.  Archive evidence files are left verbatim;
