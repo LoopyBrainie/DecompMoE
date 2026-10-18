@@ -29,6 +29,7 @@ and behaves like a different one does.
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 from pathlib import Path
 
@@ -107,11 +108,16 @@ def main(root: Path) -> int:
 def _emit(lines: list[str]) -> None:
     """Write the census report as one unit, preferring UTF-8.
 
-    A GBK console cannot encode `^` (U+2227). The default stdout encoding
+    A GBK console cannot encode `²` (U+00B2). The default stdout encoding
     therefore raises `UnicodeEncodeError` partway through the report, so the
     process exits non-zero with the baseline numbers printed but the
     per-capability list truncated -- which every CI reads as a failure of the
     census itself, and which makes the count untrustworthy.
+
+    The offending characters are the ones a cp936 codec lacks, not the
+    set-minus sign a reader might guess: `²` (U+00B2) and `−` (U+2212) both
+    fail, while `∧` (U+2227), `·` (U+00B7) and `…` (U+2026) all encode
+    cleanly. Name the real one or the next reader debugs the wrong glyph.
 
     UTF-8 is the fix; `errors="replace"` is not. Replacing would mangle the
     text silently, trading a loud failure for a quiet wrong answer. The
@@ -120,10 +126,8 @@ def _emit(lines: list[str]) -> None:
     reports `encoding == "utf-8"` and any probe would trivially succeed.
     The real signal is the write itself failing.
     """
-    try:
+    with contextlib.suppress(AttributeError, ValueError, OSError):
         sys.stdout.reconfigure(encoding="utf-8")
-    except (AttributeError, ValueError, OSError):
-        pass
     text = "\n".join(lines) + "\n"
     try:
         sys.stdout.write(text)

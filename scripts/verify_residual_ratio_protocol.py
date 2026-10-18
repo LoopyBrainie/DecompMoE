@@ -50,7 +50,13 @@ PROTOCOL_ROWS = 256
 # Keyed by (dtype, width). `req-19` states the float64 series to two decimals and
 # the float32 exceedance as a first-crossing plus a value at 16384; the entries
 # below are transcribed from it, not derived here.
+#
+# The `(float64, 16)` entry pins the MVP width's worst observed residual. That
+# cell is swept anyway -- it is the second width in `PROTOCOL_WIDTHS` -- but until
+# it was pinned here the Requirement quoted an absolute value (`4.4409e-16`) that
+# no check reproduced. A figure no check reproduces is a figure that can drift.
 QUOTED: dict[tuple[torch.dtype, int], float] = {
+    (torch.float64, 16): 0.50,
     (torch.float64, 512): 1.00,
     (torch.float64, 1024): 1.12,
     (torch.float64, 4096): 1.75,

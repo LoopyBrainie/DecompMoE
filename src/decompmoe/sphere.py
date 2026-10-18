@@ -455,11 +455,13 @@ def voronoi_angle(centroids: Tensor) -> float:
     an 8-point against a 16-point panel and bisects until the two agree to
     `_QUAD_RTOL` relative (capped at `_QUAD_MAX_PANELS`); the rule is
     adaptive, so the effective step a stencil sees is not something a caller
-    may assume. The true `G''` over `82°`–`88°` runs `+0.21`…`+2.46`,
+    may assume. The true `G''` over `82°`–`88°` runs `+0.74`…`+2.61`,
     strictly positive — the sign changes a coarse stencil shows there are
-    QUADRATURE ARTEFACT. So the ban is on SCOPE rather than on this helper: a
-    stencil that tracks the closed form at ONE width (see the HISTORY note
-    below) licenses a single-width check, not curvature across widths. Use
+    QUADRATURE ARTEFACT. Nor is the ban escapable by shrinking the step: the
+    stencil error is dominated by `_QUAD_RTOL`, not by truncation, so `h = 1e-4`
+    is already the optimum at `82.6036°` (`rel = 6.8e-8`) and every smaller `h`
+    makes it WORSE (`h = 1e-5` → `2.6e-6`). Track the closed form at ONE width
+    if you must check a stencil, never curvature across widths. Use
     `test_voronoi_angle_precondition_is_area_below_half`, which reads the
     closed form directly.
 

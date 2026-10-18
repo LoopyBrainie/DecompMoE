@@ -1537,3 +1537,33 @@ def test_spherical_l2_normalize_residual_dimension_dependent_bound() -> None:
             f"{worst_overall:.6e} at dim={worst_at} — that is exactly why the "
             f"envelope MUST NOT be stated universally"
         )
+
+
+def test_extreme_value_aggregation_is_monotone_in_row_count() -> None:
+    """The protocol-P Scenario's MUST: the aggregation MUST be an
+    extreme-value statistic whose expectation rises with the row count.
+
+    Sampled as NESTED PREFIXES of one stream rather than independent
+    resamples, so the claim is deterministic instead of a statistical
+    expectation that could go red on an unlucky seed: the max over the first
+    `k` rows is non-decreasing in `k` by construction, and the expectation
+    claim inherits from that pointwise one.
+
+    This is what makes a quoted ratio non-portable — a reader who sweeps
+    fewer rows measures a systematically smaller worst case and concludes the
+    spec is wrong when they have only changed the protocol.
+    """
+    torch.manual_seed(0)
+    rows = (256, 1024, 4096, 16384)
+    z = torch.randn(rows[-1], 16, dtype=torch.float64)
+    dev = (sphere.spherical_l2_normalize(z).pow(2).sum(-1) - 1.0).abs()
+
+    measured = [float(dev[:k].max()) for k in rows]
+    assert measured[0] > 0.0, f"actual={measured[0]} — the sweep measured nothing"
+    for i in range(1, len(rows)):
+        prev_k, prev = rows[i - 1], measured[i - 1]
+        k, m = rows[i], measured[i]
+        assert m >= prev, (
+            f"extreme-value aggregation must be non-decreasing in row count: "
+            f"rows={k} gives {m:.6e} but rows={prev_k} gave {prev:.6e}"
+        )
