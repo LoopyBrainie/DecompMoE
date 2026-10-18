@@ -1,6 +1,13 @@
 repository : D:\myProject\DecompMoE
-HEAD       : a7bd0ca  (298 commits)
-worktree   : 2 row(s) from `git status --porcelain`
+HEAD       : 8a62bc5  (299 commits)
+worktree   : 6 row(s) from `git status --porcelain`
+
+==========================================================================
+self-test: branches the repository corpus cannot reach
+==========================================================================
+count cases  : 14
+range cases  : 5
+failures     : 0
 
 ==========================================================================
 FIX-015  strict-UTF-8 census of every tracked blob

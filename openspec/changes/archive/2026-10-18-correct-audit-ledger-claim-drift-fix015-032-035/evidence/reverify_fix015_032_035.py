@@ -102,6 +102,73 @@ def section(title):
     print("=" * 74)
 
 
+# Byte sequences the repository corpus does NOT contain, so the corpus-level
+# cross-check in main() cannot exercise these branches.  Expected counts are
+# pinned per Unicode 15 Table 3-7 maximal-subpart semantics and were each
+# confirmed against CPython's replacement count (the one exception, a legal
+# U+FFFD, decodes to a real character rather than a replacement).
+#
+# Without this table the scanner is only correct on inputs that happen to occur
+# here: measured, seven mutations to the lead-byte dispatch and to the reported
+# range all left the verdict on the damaged file unchanged, because that file's
+# leads are all E0..EF and the corpus contains no surrogate, no overlong and no
+# C0/C1/F5..FF byte.  The corpus cross-check catches false positives on data
+# that exists; only this table covers branches whose data does not exist.
+SELFTEST = (
+    (b"\xe0\xa0\x80", 0),          # legal U+0800
+    (b"\xe0\x80\x80", 3),          # overlong: E0 requires A0..BF first
+    (b"\xed\x9f\xbf", 0),          # legal U+D7FF
+    (b"\xed\xa0\xbf", 3),          # surrogate: ED requires 80..9F first
+    (b"\xf0\x90\x80\x80", 0),      # legal U+10000
+    (b"\xf4\x8f\xbf\xbf", 0),      # legal U+10FFFF
+    (b"\xf4\x90\x80\x80", 4),      # beyond U+10FFFF
+    (b"\xc0\x80", 2),              # overlong two-byte form
+    (b"\xf5\x80\x80\x80", 4),      # F5..FF never valid
+    (b"\x80", 1),                  # stray continuation
+    (b"\xe6\xae?", 1),         # third byte replaced by '?'
+    (b"\xe6\xae", 1),              # same, truncated at EOF
+    (b"\xef\xbf\xbd", 0),          # legal U+FFFD is a character, not damage
+    (b"\xf0\x9f\x98\x80", 0),      # legal emoji
+)
+
+
+RANGE_CASES = (
+    # (input, expected start, expected end) for the FIRST subpart.
+    # Counts alone cannot catch a wrong `end`: the off-by-one reported the same
+    # number of subparts with a range one byte too wide, and at EOF it reported
+    # end == len+1.  The byte that makes a sequence ill-formed is precisely the
+    # one that is NOT part of the subpart, so these ends stop short of it.
+    (b"\xe6\xae?", 0, 2),          # the '?' is not part of the subpart
+    (b"\xe6\xae", 0, 2),           # same shape, truncated at EOF: end == len
+    (b"\xed\xa0\xbf", 0, 1),       # ED cannot take A0..BF; subpart is ED alone
+    (b"\xe0\x80\x80", 0, 1),       # E0 cannot take 80..9F; subpart is E0 alone
+    (b"\xf5\x80\x80\x80", 0, 1),   # F5 is never a lead
+)
+
+
+def selftest() -> list[str]:
+    """Return a list of failures; empty means the scanner matches the table."""
+    out = []
+    for raw, want in SELFTEST:
+        got = len(invalid_subparts(raw))
+        if got != want:
+            out.append(f"{raw!r}: expected {want} subpart(s), got {got}")
+        # The definitional anchor: a conforming decoder replaces exactly the
+        # maximal subparts, so the two counts must agree.  `expected_replacements`
+        # subtracts legally-encoded U+FFFD, which is a character rather than a
+        # replacement and would otherwise break this for b"\xef\xbf\xbd".
+        subs = invalid_subparts(raw)
+        if len(subs) != expected_replacements(raw, subs):
+            out.append(f"{raw!r}: subpart/replacement counts disagree")
+    for raw, want_s, want_e in RANGE_CASES:
+        subs = invalid_subparts(raw)
+        got = (subs[0][0], subs[0][1]) if subs else None
+        if got != (want_s, want_e):
+            out.append(f"{raw!r}: first subpart range {got}, "
+                       f"expected {(want_s, want_e)}")
+    return out
+
+
 def expected_replacements(data: bytes, subparts) -> int:
     """How many U+FFFD `decode('utf-8','replace')` yields as REPLACEMENTS.
 
@@ -197,6 +264,14 @@ def main():
     print(f"HEAD       : {head}  ({commits} commits)")
     dirty = git("status", "--porcelain").splitlines()
     print(f"worktree   : {len(dirty)} row(s) from `git status --porcelain`")
+
+    section("self-test: branches the repository corpus cannot reach")
+    failures = selftest()
+    print(f"count cases  : {len(SELFTEST)}")
+    print(f"range cases  : {len(RANGE_CASES)}")
+    print(f"failures     : {len(failures)}")
+    for line in failures:
+        print(f"  !! {line}")
 
     # ---------------------------------------------------------------- FIX-015
     section("FIX-015  strict-UTF-8 census of every tracked blob")
