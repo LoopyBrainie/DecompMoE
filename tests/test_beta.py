@@ -177,9 +177,15 @@ def test_counterfactual_gamma_init_5sig_literal() -> None:
 def test_logit_range() -> None:
     """logit = β·(Cᵀc − 1) ∈ [−2β, 0] for C, c on the unit sphere.
 
-    The full `logit` function lives in `decompmoe.distance` (ST-06). Here we
-    inline the formula to keep ST-02 self-contained — the bound depends only
-    on the closed-form expression, not on where it is implemented.
+    Spec: wayfinder `#req-7` — "The corresponding logit MUST be
+    `logit = β · (C^T c − 1) ∈ [−2β, 0]`"; decompmoe-skeleton `#req-8` —
+    "The output range of `logit` SHALL be `[−2β, 0]`".
+
+    This test calls the REAL implementation `decompmoe.distance.logit`. An
+    earlier version inlined `beta * (inner - 1.0)` for self-containment, which
+    made the guard blind to `distance.py`: a global sign flip there (and only
+    there) left this test green. The bound is a property of the shipped
+    function, so the test must reach the shipped function.
     """
     torch.manual_seed(0)
     d_c = 16
@@ -189,11 +195,28 @@ def test_logit_range() -> None:
     C_unit = C / C.norm(dim=-1, keepdim=True)
     c_unit = c / c.norm()
     beta_val = 4.0
-    inner = (C_unit * c_unit).sum(dim=-1)
-    logits = beta_val * (inner - 1.0)
-    assert logits.max().item() <= 1e-5, f"logit max {logits.max().item()} > 0"
+
+    logits = distance.logit(C_unit, c_unit, beta_val)
+
+    # Elementwise sign — the assertion the inlined version lacked. A range
+    # check alone does not pin the sign; `logits <= 0` per element does, so a
+    # flipped implementation is caught even when the sample never attains 0.
+    assert (logits <= 1e-5).all(), f"logit must be <= 0 elementwise, max = {logits.max().item()}"
     assert logits.min().item() >= -2 * beta_val - 1e-5, (
         f"logit min {logits.min().item()} < -2β = {-2 * beta_val}"
+    )
+
+    # Both endpoints are attained, so the range guard is non-degenerate: the
+    # random sample above never reaches 0 (its max inner product is ~0.72, so
+    # its max logit is ~−1.1), so without these the upper end could drift
+    # inward undetected. Closed-form float values → `pytest.approx(..., abs=...)`.
+    # Antipodal (Cᵀc = −1) → −2β;  identical (Cᵀc = 1) → 0.
+    e1 = torch.eye(d_c)[0]
+    assert distance.logit(e1, -e1, beta_val).item() == pytest.approx(-2 * beta_val, abs=1e-6), (
+        "antipodal C, c: Cᵀc = −1 → logit = −2β exactly"
+    )
+    assert distance.logit(e1, e1, beta_val).item() == pytest.approx(0.0, abs=1e-6), (
+        "identical C, c: Cᵀc = 1 → logit = 0 exactly"
     )
 
 
@@ -228,6 +251,45 @@ def test_grad_C_bound() -> None:
     assert grad_norm == pytest.approx(32.0, abs=1e-4), (
         f"worst-case ‖∂logit/∂C‖₂ = {grad_norm}, expected exactly 32.0"
     )
+
+
+def test_gradcheck_logit_wrt_C() -> None:
+    """`torch.autograd.gradcheck` on `logit` — skeleton Scenario "Gradient bound on ∂logit/∂C".
+
+    Spec: decompmoe-skeleton — "**WHEN** `torch.autograd.gradcheck` is run on
+    `logit = β · (Cᵀc − 1)` with `β ≤ β_max` **THEN** `‖∂logit/∂C‖₂ ≤ β_max = 32.0`".
+
+    The THEN clause is pinned by `test_grad_C_bound` and its companions, but
+    the WHEN clause names a specific instrument that nothing in the tree ever
+    ran: `gradcheck` had zero call sites across `src/` and `tests/`.
+
+    Scope — what this test does and does not catch. `gradcheck` compares the
+    analytic gradient against central finite differences OF THE SAME FUNCTION,
+    so it detects a Jacobian that disagrees with the code that produced it
+    (a `.detach()`, a straight-through estimator, a hand-written backward).
+    It is **sign-blind**: flipping the sign of `logit` flips both sides and
+    the check still passes — verified by mutation, `logit = β·(1 − Cᵀc)` leaves
+    this test green. The sign convention is pinned separately, by
+    `test_grad_bound_tracks_centroid_norm_with_centroid_as_grad_variable`
+    (`torch.equal(∂logit/∂c, β·C)`) on the gradient side and by
+    `test_logit_range` (`logit <= 0` elementwise) on the forward side. The two
+    instruments are complementary, not redundant.
+    """
+    torch.manual_seed(0)
+    d_c = 4
+    C = torch.randn(d_c, dtype=torch.double).requires_grad_(True)
+    c_raw = torch.randn(d_c, dtype=torch.double)
+    c_unit = c_raw / c_raw.norm()
+
+    assert torch.autograd.gradcheck(
+        lambda C_: distance.logit(C_, c_unit, beta.MAX_GRAD_PER_C),
+        (C,),
+        atol=1e-9,
+    ), "gradcheck on logit w.r.t. C must pass (skeleton Scenario 'Gradient bound on ∂logit/∂C')"
+
+    # THEN clause: ‖∂logit/∂C‖₂ = β·‖c‖₂ = β (‖c‖₂ == 1), exactly.
+    grad = torch.autograd.grad(distance.logit(C, c_unit, beta.MAX_GRAD_PER_C), C)[0]
+    assert grad.norm().item() == pytest.approx(beta.MAX_GRAD_PER_C, abs=1e-9)
 
 
 def test_grad_C_bound_is_angle_independent_in_c_i() -> None:

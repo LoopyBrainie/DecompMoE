@@ -368,6 +368,41 @@ def test_full_differentiability() -> None:
         )
 
 
+def test_extract_C_gradcheck() -> None:
+    """`torch.autograd.gradcheck` on `extract_C` — skeleton Scenario "Fully differentiable".
+
+    Spec: decompmoe-skeleton — "**WHEN** `torch.autograd.gradcheck` is run on
+    `extract_C` with random `K`, `V` and the projection parameters **THEN** the
+    gradient check passes with ATOL `1e-5` and no NaN".
+
+    `test_full_differentiability` above asserts gradients are present, finite
+    and non-zero. Those are necessary but not sufficient: an implementation that
+    detaches ONE path inside the pipeline still satisfies all three while
+    returning a wrong Jacobian. Measured directly — inserting `.detach()` into
+    the denominator of `spherical_l2_normalize` leaves every forward value
+    bit-identical and every one of those three assertions green.
+
+    `gradcheck` compares the analytic gradient against central finite
+    differences, so it is the only assertion in the tree that detects a
+    partially-detached pipeline.
+    """
+    torch.manual_seed(0)
+    B, H_kv, N, d_k, d_c = 1, 2, 2, 4, 2
+    K = (torch.randn(B, H_kv, N, d_k, dtype=torch.double) * 0.1).requires_grad_(True)
+    V = (torch.randn(B, H_kv, N, d_k, dtype=torch.double) * 0.1).requires_grad_(True)
+    W_K = (torch.randn(H_kv, d_k, d_c, dtype=torch.double) * 0.1).requires_grad_(True)
+    W_V = (torch.randn(H_kv, d_k, d_c, dtype=torch.double) * 0.1).requires_grad_(True)
+    b = (torch.randn(H_kv, d_c, dtype=torch.double) * 0.1).requires_grad_(True)
+
+    def fn(K_: torch.Tensor, V_: torch.Tensor, W_K_: torch.Tensor, W_V_: torch.Tensor, b_: torch.Tensor) -> torch.Tensor:
+        return extraction.extract_C(K_, V_, W_K_, W_V_, b_, H_kv=H_kv, d_c=d_c, eps=1e-6)
+
+    assert torch.autograd.gradcheck(fn, (K, V, W_K, W_V, b), atol=1e-5), (
+        "gradcheck on extract_C must pass at ATOL 1e-5 with no NaN "
+        "(skeleton Scenario 'Fully differentiable')"
+    )
+
+
 def test_no_surrogate_in_codebase() -> None:
     """The extraction pipeline (extract_C) MUST NOT use Straight-Through Estimators."""
     src_path = Path(extraction.__file__)

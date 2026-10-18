@@ -62,6 +62,22 @@ def test_partition_of_unity() -> None:
     assert (p >= 0).all(), f"actual={p.tolist()}"
     assert torch.isfinite(p).all()
 
+    # The three properties above are all satisfied by a constant `[0.5, 0.5]`
+    # on the active set, so on their own they do not pin `local_softmax` at
+    # all — no choice of input can exclude that, since a constant-returning
+    # implementation returns a constant for every input. Cross-check the closed
+    # form instead: `p` must equal a softmax taken over the non-`-inf` entries
+    # alone. The inactive entries are mapped to `-inf` rather than to 0, because
+    # `softmax` would otherwise weight them as `exp(0) = 1` and renormalise the
+    # active set against them.
+    is_active = ~torch.isinf(masked)
+    filled = torch.where(is_active, masked, torch.full_like(masked, -float("inf")))
+    expected = torch.softmax(filled, dim=-1)
+    assert torch.allclose(p, expected, atol=1e-6, rtol=0.0), (
+        "local_softmax must equal the softmax over the active set; max diff = "
+        f"{(p - expected).abs().max().item():.3e}"
+    )
+
 
 def test_zero_grad_for_non_top_k() -> None:
     """torch.autograd.grad on non-top-k entries is exactly zero (no STE)."""
