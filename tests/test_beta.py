@@ -206,10 +206,13 @@ def test_logit_range() -> None:
         f"logit min {logits.min().item()} < -2β = {-2 * beta_val}"
     )
 
-    # Both endpoints are attained, so the range guard is non-degenerate: the
-    # random sample above never reaches 0 (its max inner product is ~0.72, so
-    # its max logit is ~−1.1), so without these the upper end could drift
-    # inward undetected. Closed-form float values → `pytest.approx(..., abs=...)`.
+    # Both endpoints are attained, so the range guard is non-degenerate.
+    # Measured on this exact setup (seed 0, N=256, d_c=16, float32, β=4): the
+    # sampled logits span [−6.585, −0.973], strictly interior to the spec range
+    # [−8, 0] — 1.415 of slack at the lower end, 0.973 at the upper. BOTH bounds
+    # are therefore unexercised by the sample, so either end could drift inward
+    # undetected without these two assertions. Closed-form float values →
+    # `pytest.approx(..., abs=...)`.
     # Antipodal (Cᵀc = −1) → −2β;  identical (Cᵀc = 1) → 0.
     e1 = torch.eye(d_c)[0]
     assert distance.logit(e1, -e1, beta_val).item() == pytest.approx(-2 * beta_val, abs=1e-6), (

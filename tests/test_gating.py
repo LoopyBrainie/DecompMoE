@@ -70,6 +70,14 @@ def test_partition_of_unity() -> None:
     # alone. The inactive entries are mapped to `-inf` rather than to 0, because
     # `softmax` would otherwise weight them as `exp(0) = 1` and renormalise the
     # active set against them.
+    #
+    # Scope — this equivalence holds only for rows with at least one finite
+    # entry. On an all-`-inf` row `local_softmax` deliberately returns FINITE
+    # zeros (safe_max = 0, and clamp_min(1e-12) lifts the 0 denominator), while
+    # `softmax` of an all-`-inf` row is NaN. Measured: impl -> [0, 0, 0, 0]
+    # vs expected -> [nan, nan, nan, nan]. So extending this test's input to
+    # cover the all-masked branch would fail spuriously; that branch needs its
+    # own assertion.
     is_active = ~torch.isinf(masked)
     filled = torch.where(is_active, masked, torch.full_like(masked, -float("inf")))
     expected = torch.softmax(filled, dim=-1)
