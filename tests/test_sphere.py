@@ -334,7 +334,7 @@ is assigned to exactly one `argmax` owner, so `Σ_i n_i = M` identically and
 second order, `(1/(2N_e))·g''·Σ_i ε_i²` with `g'' = [G⁻¹]'' = −G''/G'³`:
 
     G'(θ₀)   = 0.4884333     (θ₀ = canonical(16, 16) = 1.1735474259 rad)
-    g''      = −24.6236
+    g''      = −24.6210
     Var(Σ ε_i²) ≈ 2·N_e·(A(1−A)/M)²        ⇒ spread scales as 1/M, not 1/√M
     SE       = |g''|·A(1−A)·√2 / (2·√N_e·M) = 1.461e-5 deg
 
@@ -401,9 +401,12 @@ def _cap_area_d2_closed_form(theta: float, d_c: int) -> float:
 
     This is the ONLY trustworthy way to read the curvature. Do NOT replace it
     with a finite difference of `sphere._cap_area`: that helper integrates
-    with a single 8-point Gauss–Legendre panel and no subdivision, and its
-    numerical second difference develops a spurious sign change near
-    `82°`–`88°` that has nothing to do with the shape of `G`.
+    through `sphere._adaptive_gauss_legendre`, which compares an 8-point
+    against a 16-point panel and bisects until the two agree to
+    `_QUAD_RTOL` relative (capped at `_QUAD_MAX_PANELS`), so a coarse stencil
+    develops a spurious sign change near `82°`–`88°` that has nothing to do
+    with the shape of `G`. A stencil that tracks this closed form at ONE
+    width licenses a check at that width, not curvature across widths.
     """
     a = (d_c - 1) / 2.0
     return (
@@ -1368,8 +1371,9 @@ def test_cap_area_pi_half_no_artificial_discontinuity() -> None:
 def test_betainc_error_uniform_toward_one() -> None:
     """F10 regression guard: the `8.29e-07 -> 1.57e-01` escalation must not return.
 
-    A single 8-point Gauss–Legendre panel is never subdivided, and `b = 1/2`
-    places an integrable `(1 - t)^(-1/2)` singularity at the panel's RIGHT
+    The superseded rule was a lone fixed-order 8-point Gauss–Legendre panel
+    that was never subdivided, and `b = 1/2` places an integrable
+    `(1 - t)^(-1/2)` singularity at that panel's RIGHT
     endpoint, so the absolute error used to grow by more than five orders of
     magnitude between the MVP point and `x -> 1`. The `t = sin^2(phi)`
     substitution makes the exponent `2b - 1 = 0`, removing that endpoint
@@ -1491,7 +1495,14 @@ def test_spherical_l2_normalize_residual_dimension_dependent_bound() -> None:
 
     # Widths chosen to straddle the point where a fixed 4-ulp constant stops
     # being valid, so the universal-constant failure is actually exercised.
-    dims = (8, 16, 32, 128, 512, 1024, 4096)
+    #
+    # The tuple's ORDER is part of the measurement protocol, not presentation.
+    # Every cell draws from one shared RNG stream whose position is fixed by
+    # this exact ordering, so appending a width is safe but reordering or
+    # inserting one changes the readings of the cells around it. `req-19`
+    # quotes the resulting ratios and states the protocol inline; this loop is
+    # the machine execution of it, and the two must agree verbatim.
+    dims = (8, 16, 32, 128, 512, 1024, 4096, 16384)
     for dtype, eps, envelope in (
         (torch.float64, eps64, envelope64),
         (torch.float32, eps32, envelope32),

@@ -5,8 +5,11 @@ This module materializes Req 5 (Steps 2 + 4) and Req 11 of
 
     - `spherical_l2_normalize(z, eps)` implements z / max(‖z‖₂, eps)
       (closed-form `max` denominator per A-CR-2 spec revision; output
-      norm is `≤ 1` and exactly `1.0` for `‖z‖₂ ≥ eps`, exactly `0` for
-      `z = 0`).
+      norm is `≤ 1` and monotone non-decreasing in input norm for
+      `‖z‖₂ ≥ eps`, and the zero vector for `z = 0`). The exact `== 1.0`
+      equality holds only in exact real arithmetic, so it MUST NOT be
+      restated as a bare `==`; `req-19` says so and the function docstring
+      below already follows.
     - `canonical_voronoi_angle(num_experts, signature_dim)` returns the
       closed-form Voronoi half-angle θ_Voronoi(N_e, d_c) on the unit sphere
       S^{d_c − 1} (per Equal-Area Voronoi tessellation). Defined as the
@@ -182,8 +185,9 @@ def _betainc_regularized(x: float, a: float, b: float) -> float:
     central-differenced `G''` at `81.3148° / 82.6036° / 83.7313°`, and the
     pre-fix helper did reproduce sign changes there. Recomputing that stencil
     from THIS helper now matches the true `G''` to 8 significant digits and
-    shows no sign change (at `82.6036°`, `d_c = 16`: stencil `2.4567645`, true
-    `2.4567645`) — the sign changes were the error curve, not `G`. `G`'s only
+    shows no sign change (at `82.6036°`, `d_c = 16`: stencil `2.4567876` at
+    `h = 1e-4`, true `2.4567878`, agreeing to `6.8e-8` relative) — the sign
+    changes were the error curve, not `G`. `G`'s only
     inflection on `(0, π)` is at exactly `pi/2`, since
     `G''(θ) = (d_c−2)·sin^{d_c−3}θ·cosθ / B((d_c−1)/2, ½)` and `sinθ > 0`
     throughout. `tests/test_sphere.py::test_voronoi_angle_precondition_is_area_below_half`
@@ -447,12 +451,17 @@ def voronoi_angle(centroids: Tensor) -> float:
     `test_voronoi_angle_one_sided_gap`, not asserted as a closed form.
 
     ⚠️ Do NOT measure this curvature by finite-differencing `_cap_area`.
-    That helper integrates with a single 8-point Gauss–Legendre panel and no
-    subdivision, and its numerical second difference develops a spurious sign
-    change near `82°`–`88°` that is a QUADRATURE ARTEFACT, not a property of
-    `G` (the true `G''` there is `+0.21`…`+2.46`, strictly positive). The
-    guard is `test_voronoi_angle_precondition_is_area_below_half`, which uses
-    the closed form above.
+    `_cap_area` integrates through `_adaptive_gauss_legendre`, which compares
+    an 8-point against a 16-point panel and bisects until the two agree to
+    `_QUAD_RTOL` relative (capped at `_QUAD_MAX_PANELS`); the rule is
+    adaptive, so the effective step a stencil sees is not something a caller
+    may assume. The true `G''` over `82°`–`88°` runs `+0.21`…`+2.46`,
+    strictly positive — the sign changes a coarse stencil shows there are
+    QUADRATURE ARTEFACT. So the ban is on SCOPE rather than on this helper: a
+    stencil that tracks the closed form at ONE width (see the HISTORY note
+    below) licenses a single-width check, not curvature across widths. Use
+    `test_voronoi_angle_precondition_is_area_below_half`, which reads the
+    closed form directly.
 
     Corrected inversion, for the record. The superseded implementation fed
     the mean pairwise CHORD `c = √(2·(1−cos θ))` into the slot that expects a
@@ -475,8 +484,11 @@ def voronoi_angle(centroids: Tensor) -> float:
     therefore the second-order one, `(1/(2N_e))·g''·Σ_i ε_i²` with
     `g'' = [G⁻¹]'' = −G''/G'³`, and `Var(Σ_i ε_i²) ≈ 2·N_e·(A(1−A)/M)²`:
     the spread scales as `1/M`, not `1/√M`. At MVP
-    (`d_c=16`, `N_e=16`, `M=1_000_000`) `G'(θ₀) = 0.488436`,
-    `g'' = −24.6207`, giving a standard error of `1.461e-5°` and
+    (`d_c=16`, `N_e=16`, `M=1_000_000`) the values `G'` and `g''` evaluated at
+    `θ₀` are measured in `tests/test_sphere.py` (`_VORONOI_MC_5SIGMA_DEG`),
+    which is their single source of truth; this module keeps no second copy,
+    because two copies drifted apart and each was wrong in a different digit.
+    From those values the standard error is `1.461e-5°` and
     `5σ ≈ 7.31e-5°` — corroborated by a measured cross-seed SD of `1.353e-5°`
     (8 seeds). An earlier revision of this docstring derived `0.0071°` by
     treating the `N_e` cell areas as independent; that is `486×` too large

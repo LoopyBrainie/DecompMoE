@@ -85,20 +85,51 @@ def main(root: Path) -> int:
                 unbound.append((own or "?", line_no, rid, "unbound",
                                 line.strip()[:110]))
 
-    print(f"total Req N references : {total}")
-    print(f"bound                  : {bound}")
-    print(f"UNBOUND                : {len(unbound)}")
-    print(f"skipped (C4's domain)  : {skipped}")
-    print(f"clause 3a ambiguities  : {ambiguous}  (C6, counted, NOT failed)")
-    print()
+    report = [
+        f"total Req N references : {total}",
+        f"bound                  : {bound}",
+        f"UNBOUND                : {len(unbound)}",
+        f"skipped (C4's domain)  : {skipped}",
+        f"clause 3a ambiguities  : {ambiguous}  (C6, counted, NOT failed)",
+        "",
+    ]
     per_cap: dict[str, list[tuple[int, str, str, str]]] = {}
     for cap, line_no, rid, why, text in unbound:
         per_cap.setdefault(cap, []).append((line_no, rid, why, text))
     for cap in sorted(per_cap):
-        print(f"--- {cap}: {len(per_cap[cap])} ---")
+        report.append(f"--- {cap}: {len(per_cap[cap])} ---")
         for line_no, rid, why, text in per_cap[cap]:
-            print(f"  L{line_no:<5} {rid:<9} {why:<10} {text}")
+            report.append(f"  L{line_no:<5} {rid:<9} {why:<10} {text}")
+    _emit(report)
     return 0
+
+
+def _emit(lines: list[str]) -> None:
+    """Write the census report as one unit, preferring UTF-8.
+
+    A GBK console cannot encode `^` (U+2227). The default stdout encoding
+    therefore raises `UnicodeEncodeError` partway through the report, so the
+    process exits non-zero with the baseline numbers printed but the
+    per-capability list truncated -- which every CI reads as a failure of the
+    census itself, and which makes the count untrustworthy.
+
+    UTF-8 is the fix; `errors="replace"` is not. Replacing would mangle the
+    text silently, trading a loud failure for a quiet wrong answer. The
+    fallback exists only for a stream that refuses UTF-8 outright -- and it
+    cannot be a pre-flight probe, because after `reconfigure` the stream
+    reports `encoding == "utf-8"` and any probe would trivially succeed.
+    The real signal is the write itself failing.
+    """
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError, OSError):
+        pass
+    text = "\n".join(lines) + "\n"
+    try:
+        sys.stdout.write(text)
+    except UnicodeEncodeError:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.write(text)
 
 
 def _resolvable_target(rid: str, line: str, pos: int, own: str | None,

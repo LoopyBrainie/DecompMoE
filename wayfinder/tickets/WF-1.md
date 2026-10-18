@@ -59,7 +59,7 @@
 - 0 bytes HBM delta ✓
 - Phase ratios 1/5/20/30/44% ✓（Five-Phase Time-Driven Schedule）
 - Phase boundaries 1 K / 6 K / 26 K / 56 K / 100 K ✓
-- Resurrection `< 1/128` for 200 steps, rate-limited 1000 steps ✓（Numerical Safeguards）*(historical, threshold 1/128 at N_e=64; superseded by spec req-13 `f_threshold = 1/(2·N_e)` via `fix-openspec-doc-bugs` design.md Decision 7)*
+- Resurrection `< 1/128` for 200 steps, rate-limited 1000 steps ✓（Numerical Safeguards）*(historical, threshold 1/128 at N_e=64; superseded by spec req-13 Numerical Safeguards (#req-13) `f_threshold = 1/(2·N_e)` via `fix-openspec-doc-bugs` design.md Decision 7)*
 - β Saturation Guard 30.4 / 28.8 ✓
 - Loss Spike 2.5 × EMA ✓
 - Perturbation `N(0, 0.05² I)`, decay 0.85 ✓
