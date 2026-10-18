@@ -1,0 +1,19 @@
+schema: spec-driven
+created: 2026-10-18
+# This change records the re-verification of three ledger claims (FIX-015 /
+# FIX-032 / FIX-035) and supersedes wording in the evidence of an earlier
+# change.  It edits no requirement, so it declares no spec delta -- which also
+# makes it structurally incapable of the archive-time anchor loss that affects
+# delta-carrying changes.
+#
+# Shape precedent:
+#   archive/2026-10-15-audit-ledger-rebaseline-and-selfdefect-correction
+#   archive/2026-10-03-fix-a6-audit-ledger-accuracy-and-rebaseline
+# same "ledger claim is not reproducible" defect class, same skip_specs
+# justification.
+#
+# The difference from those two: their subject was the gitignored ledger tree
+# itself.  Here the false wording also survives inside a *tracked* archive
+# evidence file, and the archive is read-only, so the correction is carried by a
+# new supersede record rather than by an in-place rewrite.
+skip_specs: true
