@@ -399,7 +399,9 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
     `math.sin(theta)` still rounds to exactly `1.0`, `x = sin^2(theta)` hits
     the `x >= 1.0` early return and this returns `0.5` BY CONSTRUCTION. That
     set is the CLOSED interval `[b, pi/2]` with `b = 1.5707963162581846`,
-    i.e. `1.0536712e-08` rad wide — `2^(-53/2)` to 7 significant figures.
+    i.e. `1.0536712e-08` rad wide — `2^(-53/2)` to 7 significant figures
+    (the two agree to `1.7e-8` relative, the gap being the `2.22e-16` float
+    grid near `pi/2`).
     Measured rather than asserted: `scripts/recompute_docstring_numbers.py`
     bisects for `b` and checks `_cap_area(b, 16) == 0.5` against
     `_cap_area(math.nextafter(b, 0), 16) != 0.5`. The plateau belongs to
@@ -408,13 +410,16 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
     disclosed in `canonical_voronoi_angle`".
 
     ⚠️ `N_e = 2` DOES *NOT* LAND ON IT. The bisection stops on its
-    `break < 1e-13` criterion, which at this scale leaves the answer ~95 ulps
-    BELOW `b`: `canonical_voronoi_angle(2, d_c)` returns `1.5707963162581635`,
-    where `math.sin` is `0.9999999999999999` — 2 ulps below `1.0`, NOT `1.0` —
-    and `_cap_area` returns `0.49999997735653384`, NOT `0.5`. That return is
-    therefore the SAME 2-ulp point disclaimed above, and its residual is set
-    by the bisection bracket rather than by the early return. The consequence
-    for the absolute figure below is that `1.053673e-08` is NOT the plateau
+    `break < 1e-13` criterion, which at this scale leaves the answer 95 ulps
+    BELOW `b` (measured in the `[1, 2)` binade, whose ulp is `2^-52`):
+    `canonical_voronoi_angle(2, d_c)` returns `1.5707963162581635`, where
+    `math.sin` is `0.9999999999999999` — `1 - 2^-53`, ONE ulp below `1.0`, NOT
+    `1.0` — and `x = sin^2` is `0.9999999999999998` — `1 - 2^-52`, TWO ulps
+    below `1.0`. So `_cap_area` is evaluated at the 2-ulp argument and
+    returns `0.49999997735653384`, NOT `0.5`. That return is therefore the
+    SAME 2-ulp point disclaimed above, and its residual is set by the
+    bisection bracket rather than by the early return. The consequence for
+    the absolute figure below is that `1.053673e-08` is NOT the plateau
     width `1.0536712e-08`; the two differ by `2.11e-14`, the bisection's
     overshoot.
 

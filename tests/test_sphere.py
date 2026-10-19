@@ -1375,26 +1375,30 @@ def test_cap_area_pi_half_no_artificial_discontinuity() -> None:
         f"conflated into one literal"
     )
 
-    # `N_e = 2` targets area exactly 0.5, so bisection lands on the pi/2
-    # plateau and returns the same constant for every signature dimension.
-    # That constant is why its `d_c = 2` residual looks like a harmless
-    # 6.71e-09: it is the distance to pi/2, not quadrature accuracy. This
-    # behaviour is unchanged by the fix and stays pinned as such.
-    plateau = {sphere.canonical_voronoi_angle(2, d_c) for d_c in (2, 4, 16, 64)}
-    assert len(plateau) == 1, (
-        f"actual_n_e2_angles={sorted(plateau)!r}; N_e=2 targets area 0.5, so "
-        f"bisection must land on one shared pi/2 plateau value for every d_c"
+    # `N_e = 2` targets area exactly 0.5, so the bisection converges to one
+    # shared constant for every signature dimension. That constant does NOT
+    # sit on the `pi/2` plateau -- it lands ~95 ulps below the plateau's left
+    # edge, because the bisection stops on its own `break < 1e-13` bracket and
+    # returns the bracket midpoint. Its `d_c = 2` residual therefore looks
+    # like a harmless 6.71e-09 for a second reason as well: that figure is
+    # RELATIVE to pi/N_e, not the distance to pi/2. This behaviour is
+    # unchanged by the fix and stays pinned as such.
+    n_e2_angles = {sphere.canonical_voronoi_angle(2, d_c) for d_c in (2, 4, 16, 64)}
+    assert len(n_e2_angles) == 1, (
+        f"actual_n_e2_angles={sorted(n_e2_angles)!r}; N_e=2 targets area 0.5, so "
+        f"bisection must converge to one shared value for every d_c"
     )
-    plateau_angle = sphere.canonical_voronoi_angle(2, 16)
-    assert plateau_angle == pytest.approx(math.pi / 2, abs=1e-7), (
-        f"actual_n_e2_angle={plateau_angle!r}; the plateau must sit at pi/2"
+    n_e2_angle = sphere.canonical_voronoi_angle(2, 16)
+    assert n_e2_angle == pytest.approx(math.pi / 2, abs=1e-7), (
+        f"actual_n_e2_angle={n_e2_angle!r}; the N_e=2 answer must sit within "
+        f"1e-7 of pi/2"
     )
-    # Relative to pi/2 the plateau is the `6.71e-09` the docstring quotes —
-    # a bisection tolerance, not a quadrature residual.
-    rel_to_pi2 = abs(plateau_angle - math.pi / 2) / (math.pi / 2)
+    # Relative to pi/2 this is the `6.71e-09` the docstring quotes — the
+    # bisection's bracket tolerance, not a quadrature residual.
+    rel_to_pi2 = abs(n_e2_angle - math.pi / 2) / (math.pi / 2)
     assert rel_to_pi2 == pytest.approx(6.71e-09, abs=1e-11), (
         f"actual_rel_to_pi2={rel_to_pi2!r}; disclosed 6.71e-09 for N_e=2, which "
-        f"is the distance to the pi/2 plateau rather than quadrature accuracy"
+        f"is the deviation RELATIVE to pi/N_e rather than quadrature accuracy"
     )
 
 

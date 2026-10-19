@@ -225,6 +225,58 @@ def test_n_e_2_relative_and_absolute_frames_are_distinct_figures() -> None:
     assert quoted_absolute != pytest.approx(relative, rel=1e-2)
 
 
+def test_absolute_distance_and_plateau_width_are_distinct_figures() -> None:
+    """The two `1.0536...e-08` figures name DIFFERENT quantities.
+
+    The absolute distance from the `N_e = 2` answer to `pi/2` and the WIDTH of
+    the plateau differ by the bisection's overshoot, `2.11e-14`. The docstring
+    states both, and a swap between them would silently re-assert the claim
+    that the answer lands on the plateau -- so each is pinned to the quantity
+    it actually denotes.
+    """
+    doc = _docstring("canonical_voronoi_angle")
+    got = sphere.canonical_voronoi_angle(2, 16)
+    absolute = abs(got - math.pi / 2)
+    width = math.pi / 2 - _bisect_plateau_edge()
+
+    quoted_absolute = float(_capture(r"that `([\d.e+-]+)` is NOT the plateau", doc))
+    quoted_width = float(_capture(r"width `([\d.e+-]+)`; the two differ", doc))
+
+    # `abs=0` is load-bearing: pytest.approx's DEFAULT abs is 1e-12, which
+    # would swallow every difference at this scale and make the "these two
+    # must differ" comparison vacuously true. Same trap as governance
+    # req-gov-1 obligation 1 records for integer closed forms.
+    assert quoted_absolute == pytest.approx(absolute, rel=1e-6, abs=0)
+    assert quoted_width == pytest.approx(width, rel=1e-6, abs=0)
+    # A swap must fail. The ORDER carries the fact: the absolute distance is
+    # the LARGER of the two, by exactly the bisection's overshoot. A signed
+    # difference is used because an absolute one is invariant under a swap.
+    assert quoted_absolute > quoted_width
+    assert quoted_absolute - quoted_width == pytest.approx(2.11e-14, rel=0.3, abs=0)
+    assert absolute - width == pytest.approx(2.11e-14, rel=1e-2, abs=0)
+
+
+def test_n_e_2_ulp_labels_match_the_quantity_they_qualify() -> None:
+    """`sin(theta)` is ONE ulp under `1.0`; `x = sin^2(theta)` is TWO.
+
+    Both live in the `[0.5, 1)` binade, whose ulp is `2^-53`. Quoting the
+    two-ulp figure on the sine value would misattribute the label.
+    """
+    got = sphere.canonical_voronoi_angle(2, 16)
+    sine = math.sin(got)
+    x = sine * sine
+
+    assert 1.0 - sine == 2.0**-53
+    assert 1.0 - x == 2.0**-52
+    assert math.nextafter(1.0, 0.0) == sine
+    two_ulp_x = math.nextafter(math.nextafter(1.0, 0.0), 0.0)
+    assert x == two_ulp_x
+
+    doc = _docstring("canonical_voronoi_angle")
+    assert "`1 - 2^-53`, ONE ulp below `1.0`" in doc
+    assert "`1 - 2^-52`, TWO ulps" in doc
+
+
 def test_n_e_2_does_not_land_on_the_plateau() -> None:
     """`N_e = 2` stops ~95 ulps BELOW the plateau edge, not on it.
 
