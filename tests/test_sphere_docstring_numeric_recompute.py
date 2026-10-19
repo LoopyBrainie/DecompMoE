@@ -20,6 +20,7 @@ import ast
 import inspect
 import math
 import re
+from pathlib import Path
 
 import mpmath
 import pytest
@@ -27,6 +28,18 @@ import pytest
 from decompmoe import sphere
 
 mpmath.mp.dps = 50
+
+ROOT = Path(__file__).resolve().parents[1]
+PENDING_DELTA = (
+    ROOT
+    / "openspec"
+    / "changes"
+    / "2026-10-19-fix-ne2-plateau-attribution"
+    / "specs"
+    / "decompmoe-skeleton"
+    / "spec.md"
+)
+LIVE_SPEC = ROOT / "openspec" / "specs" / "decompmoe-skeleton" / "spec.md"
 
 ULP53 = 2.0**-53
 PLATEAU_HALF_WIDTH = math.sqrt(ULP53)
@@ -61,6 +74,13 @@ def _capture(pattern: str, text: str) -> str:
     match = re.search(pattern, text)
     assert match is not None, f"docstring no longer matches {pattern!r}"
     return match.group(1)
+
+
+def _capture_groups(pattern: str, text: str) -> tuple[str, ...]:
+    """Every group of `pattern`, failing loudly if the text was reworded."""
+    match = re.search(pattern, text)
+    assert match is not None, f"text no longer matches {pattern!r}"
+    return match.groups()
 
 
 def _cap_area_at_x(x: float, d_c: int = 16) -> float:
@@ -153,47 +173,277 @@ def test_the_neither_of_the_two_figure_is_the_two_ulp_point() -> None:
 # --- the named plateau -----------------------------------------------------
 
 
-def _bisect_plateau_edge() -> float:
-    """Largest float below pi/2 whose `_cap_area` is still exactly 0.5.
+def _plateau_edge_from_closed_form() -> float:
+    """The plateau edge from the float64 rounding rule — not from a search.
 
-    `_cap_area` returns exactly 0.5 iff `math.sin(theta) == 1.0`, so the
-    predicate is TRUE on `[b, pi/2]`. A FALSE midpoint therefore sits BELOW
-    `b` and `b` is above it -> `lo = mid`; a TRUE midpoint sits at or above
-    `b` -> `hi = mid`. Inverting those collapses the search onto `lo`.
+    `math.sin(theta)` rounds to exactly `1.0` iff the EXACT sine is at least
+    `1 - 2^-54` (the float below `1.0` is `1 - 2^-53`, and the midpoint
+    rounds to even). With `delta = pi/2 - theta` and
+    `cos(delta) = 1 - delta^2/2 + O(delta^4)`, that gives
+    `delta^2/2 <= 2^-54`, i.e. `delta <= sqrt(2^-53)`, so the edge sits at
+    `pi/2 - sqrt(2^-53)`.
+
+    The closed form is accurate to about one ulp — `2.22e-16` on a `1.05e-08`
+    quantity — so it locates the edge to within a couple of steps but does
+    not land ON it. `_plateau_edge_definition` therefore refines it with
+    `nextafter`.
+
+    This replaces a bisection in the test on purpose. A search rule has an
+    UPDATE DIRECTION that can be written backwards -- and a backwards one
+    collapses onto a bracket bound while still printing a plausible number.
+    Deriving the edge instead of searching for it removes that failure mode
+    from the guard entirely; `scripts/recompute_docstring_numbers.py` keeps
+    the bisection as the independent MEASUREMENT, and the two cross-check.
     """
-    lo, hi = math.pi / 2 - 1e-6, math.pi / 2
-    assert math.sin(lo) != 1.0, "bracket must start below the plateau"
-    assert math.sin(hi) == 1.0, "bracket must start inside the plateau"
-    for _ in range(200):
-        mid = (lo + hi) / 2
-        if mid in (lo, hi):
-            break
-        if math.sin(mid) == 1.0:
-            hi = mid
-        else:
-            lo = mid
-    return hi
+    return math.pi / 2 - PLATEAU_HALF_WIDTH
 
 
-def test_docstring_plateau_edge_is_measured_not_asserted() -> None:
-    """The disclosed `b` must be the float the bisection actually finds."""
+def _plateau_edge_definition() -> float:
+    """The largest float below pi/2 whose `_cap_area` is still exactly 0.5.
+
+    Found by the DEFINITIONAL property rather than by a search: the plateau
+    is the run of floats whose sine still rounds to `1.0`, and the closed
+    form `_plateau_edge_from_closed_form` says where that run starts. The
+    walk is bounded at a few steps, which is itself a check that the closed
+    form is accurate; the definitional assertions are what no search rule
+    can fake.
+    """
+    edge = _plateau_edge_from_closed_form()
+    steps = 0
+    while sphere._cap_area(edge, 16) != 0.5:
+        edge = math.nextafter(edge, math.inf)
+        steps += 1
+        assert steps <= 4, (
+            f"the closed form plateau edge needed {steps} nextafter steps; "
+            f"it is supposed to be accurate to about one ulp"
+        )
+    assert edge < math.pi / 2, "the plateau edge must be below pi/2"
+    below = math.nextafter(edge, 0.0)
+    assert sphere._cap_area(edge, 16) == 0.5
+    assert sphere._cap_area(below, 16) != 0.5
+    return edge
+
+
+def test_docstring_plateau_edge_satisfies_its_definition() -> None:
+    """The disclosed `b` must be the largest float whose `_cap_area` is 0.5.
+
+    This is the DEFINITIONAL property, so it holds no matter how `b` was
+    found: no search rule can fake it.
+    """
     quoted = float(_capture(r"b = ([\d.]+)", _docstring("canonical_voronoi_angle")))
-    assert quoted == _bisect_plateau_edge()
+    below = math.nextafter(quoted, 0.0)
+    assert sphere._cap_area(quoted, 16) == 0.5
+    assert sphere._cap_area(below, 16) != 0.5
+    assert math.sin(quoted) == 1.0
+    assert math.sin(below) != 1.0
+
+
+def test_plateau_edge_matches_the_derived_closed_form() -> None:
+    """`b` must be the float nearest `pi/2 - sqrt(2^-53)`.
+
+    A tolerance of a couple of ulps absorbs the `2.22e-16` float grid near
+    `pi/2` without letting a wrong edge through.
+    """
+    quoted = float(_capture(r"b = ([\d.]+)", _docstring("canonical_voronoi_angle")))
+    derived = _plateau_edge_from_closed_form()
+    assert quoted == pytest.approx(derived, rel=1e-15, abs=0)
+    assert abs(quoted - derived) <= 2 * math.ulp(derived)
 
 
 def test_plateau_width_equals_sqrt_2_pow_minus_53() -> None:
-    width = math.pi / 2 - _bisect_plateau_edge()
+    quoted = float(_capture(r"b = ([\d.]+)", _docstring("canonical_voronoi_angle")))
+    width = math.pi / 2 - quoted
     assert width == pytest.approx(PLATEAU_HALF_WIDTH, rel=1e-7)
 
 
 def test_cap_area_is_exactly_half_iff_sine_is_exactly_one() -> None:
     """The equivalence the plateau's location rests on, checked both sides."""
-    edge = _bisect_plateau_edge()
+    edge = _plateau_edge_definition()
     below = math.nextafter(edge, 0.0)
     assert sphere._cap_area(edge, 16) == 0.5
     assert sphere._cap_area(below, 16) != 0.5
     assert math.sin(edge) == 1.0
     assert math.sin(below) != 1.0
+
+
+# --- the bisection contract ------------------------------------------------
+
+
+def _replicate_cap_radius(area: float, signature_dim: int) -> float:
+    """Re-implementation of `_cap_radius`'s DOCUMENTED algorithm.
+
+    The contract `_cap_radius` declares is: bracket `[0, pi]`, bisect until
+    `hi - lo < 1e-13`, return the bracket MIDPOINT. This replication states
+    that contract as executable code so the implementation can be checked
+    against it -- a tolerance change, a midpoint-to-endpoint change, or a
+    bracket change all fail here.
+
+    It is a replication of a CONTRACT, not a copy of the implementation:
+    the two are written independently, so a defect in one is not mirrored
+    by the other.
+    """
+    if not 0.0 <= area <= 1.0:
+        raise ValueError("cap area must lie in [0, 1]")
+    if area == 0.0:
+        return 0.0
+    lo, hi = 0.0, math.pi
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if sphere._cap_area(mid, signature_dim) < area:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-13:
+            break
+    return 0.5 * (lo + hi)
+
+
+@pytest.mark.parametrize("target", [0.5, 0.25, 1.0 / 16, 1.0 / 64, 0.03125])
+def test_cap_radius_matches_its_documented_algorithm(target: float) -> None:
+    """The bisection's `break < 1e-13` bracket and midpoint return.
+
+    Neither the tolerance nor the midpoint semantics is pinned anywhere in
+    the pre-existing suite, so a mutation of either would pass silently --
+    and the `d_c = 2` deviation figures the spec quotes depend on both.
+    """
+    assert sphere._cap_radius(target, 16) == _replicate_cap_radius(target, 16)
+
+
+@pytest.mark.parametrize("target", [0.5, 1.0 / 16])
+def test_cap_radius_returns_the_bracket_midpoint_not_an_endpoint(target: float) -> None:
+    """`0.5 * (lo + hi)`, not `lo` and not `hi`.
+
+    The midpoint is what makes the returned angle sit at most half a bracket
+    from the root; an endpoint would double that error and silently change
+    every deviation figure the spec quotes.
+    """
+    lo, hi = 0.0, math.pi
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if sphere._cap_area(mid, 16) < target:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-13:
+            break
+    returned = sphere._cap_radius(target, 16)
+    assert returned == 0.5 * (lo + hi)
+    assert returned != lo
+    assert returned != hi
+    # And it is within half the promised bracket of the midpoint it claims.
+    assert abs(returned - 0.5 * (lo + hi)) <= 1e-13
+
+
+def test_cap_radius_bracket_is_narrower_than_its_declared_tolerance() -> None:
+    """`hi - lo < 1e-13` is a real bound, not a decorative literal.
+
+    Measured on the final bracket, so a loosened tolerance shows up as a
+    wider bracket rather than as a passing test.
+    """
+    for target in (0.5, 1.0 / 16):
+        lo, hi = 0.0, math.pi
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if sphere._cap_area(mid, 16) < target:
+                lo = mid
+            else:
+                hi = mid
+            if hi - lo < 1e-13:
+                break
+        assert hi - lo < 1e-13
+
+
+# --- the spec text this session's change corrects --------------------------
+
+
+def _effective_req6_text() -> str:
+    """The req-6 text in force: a pending delta supersedes the live spec.
+
+    The change `2026-10-19-fix-ne2-plateau-attribution` carries the corrected
+    req-6 as a delta; until it is synced, the live spec still holds the
+    superseded wording. Once the change is archived the delta moves away and
+    the live spec carries the corrected text, so this resolves either way.
+    """
+    if PENDING_DELTA.exists():
+        return PENDING_DELTA.read_text(encoding="utf-8")
+    return LIVE_SPEC.read_text(encoding="utf-8")
+
+
+def test_effective_req6_states_the_correct_n_e_2_attribution() -> None:
+    """The spec must not claim `N_e = 2` lands on the early-return plateau.
+
+    A prose claim carries no executable guard, so nothing in the suite would
+    otherwise catch it being reinstated -- which is the whole reason the
+    correction went through a change in the first place.
+    """
+    text = _effective_req6_text()
+    assert "does **not** land ON the `x >= 1.0` early-return plateau" in text
+    assert "independent of `N_e` for `N_e >= 4`" in text
+    assert "identity **in the QUADRATURE**" in text
+    # The superseded claims must be GONE, not merely supplemented.
+    assert "only because bisection lands on the" not in text
+    assert "`canonical_voronoi_angle(N_e, 2) == π/2` exactly" not in text
+    assert "at every `N_e` measured" not in text
+
+
+def _assert_quoted_as(value: str, measured: float, sig: int) -> None:
+    """The quoted figure must BE the measured value at its own precision.
+
+    A tolerance band cannot do this job: a figure quoted at 7 significant
+    figures carries a rounding error of ~5e-8 relative, which is the SAME
+    magnitude as a change in its own last digit -- so a band wide enough to
+    admit the rounding also admits the typo. Comparing against the value
+    ROUNDED to the quoted precision is exact instead, and it is the form
+    governance req-gov-1's "对账方式依数值类型二分" asks for.
+    """
+    quoted = float(value)
+    expected = float(f"{measured:.{sig}g}")
+    assert quoted == expected, (
+        f"quoted {value!r} is not the measured value {measured!r} rounded to "
+        f"{sig} significant figures (which is {expected!r})"
+    )
+
+
+def test_effective_req6_numbers_match_the_implementation() -> None:
+    """Each quoted figure must equal the value the code actually produces.
+
+    This is the anchor the spec text had no guard for. The numbers are
+    extracted CONTEXT-BOUND -- each one is pulled from the phrase that
+    names its frame -- and compared against a fresh recomputation. A global
+    presence check would not do: the same literal occurs more than once in
+    the requirement, so a bare "is it somewhere in the text" test is
+    satisfied by a correct copy elsewhere while the wrong one sits in the
+    sentence that matters.
+    """
+    text = _effective_req6_text()
+    got = sphere.canonical_voronoi_angle(2, 16)
+    absolute = abs(got - math.pi / 2)
+    residual = 0.5 - sphere._cap_area(got, 16)
+    overshoot = 1.5707963162581846 - got
+
+    quoted_residual = _capture(
+        r"the residual at `N_e = 2` is `([\d.e+-]+)`", text
+    )
+    quoted_absolute, quoted_width = _capture_groups(
+        r"the absolute distance to `π/2` is `([\d.e+-]+)` whereas the plateau "
+        r"WIDTH is `([\d.e+-]+)`",
+        text,
+    )
+    quoted_overshoot = _capture(r"sits `([\d.e+-]+)` rad \(95 float ulps", text)
+    quoted_relative = _capture(r"`([\d.e+-]+)` \*\*relative to `π/N_e`\*\*", text)
+    quoted_absolute_short = _capture(
+        r"\*\*relative to `π/N_e`\*\*, absolute `([\d.e+-]+)`", text
+    )
+
+    _assert_quoted_as(quoted_residual, residual, 7)
+    _assert_quoted_as(quoted_absolute, absolute, 8)
+    _assert_quoted_as(quoted_overshoot, overshoot, 17)
+    # The two "e-08" figures are DIFFERENT quantities; a swap must fail.
+    assert float(quoted_absolute) != float(quoted_width)
+    _assert_quoted_as(quoted_width, math.pi / 2 - 1.5707963162581846, 8)
+    # `6.71e-9` carries THREE significant figures, `1.0537e-8` FIVE.
+    _assert_quoted_as(quoted_relative, absolute / (math.pi / 2), 3)
+    _assert_quoted_as(quoted_absolute_short, absolute, 5)
 
 
 # --- the N_e = 2 two-frame residual ---------------------------------------
@@ -237,7 +487,7 @@ def test_absolute_distance_and_plateau_width_are_distinct_figures() -> None:
     doc = _docstring("canonical_voronoi_angle")
     got = sphere.canonical_voronoi_angle(2, 16)
     absolute = abs(got - math.pi / 2)
-    width = math.pi / 2 - _bisect_plateau_edge()
+    width = math.pi / 2 - _plateau_edge_definition()
 
     quoted_absolute = float(_capture(r"that `([\d.e+-]+)` is NOT the plateau", doc))
     quoted_width = float(_capture(r"width `([\d.e+-]+)`; the two differ", doc))
@@ -286,7 +536,7 @@ def test_n_e_2_does_not_land_on_the_plateau() -> None:
     instead of the bracket.
     """
     got = sphere.canonical_voronoi_angle(2, 16)
-    edge = _bisect_plateau_edge()
+    edge = _plateau_edge_definition()
 
     assert got < edge, "the N_e = 2 answer must sit below the plateau edge"
     assert math.sin(got) != 1.0

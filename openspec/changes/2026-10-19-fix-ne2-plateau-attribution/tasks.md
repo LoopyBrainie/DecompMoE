@@ -78,14 +78,49 @@
 - [x] 3.4 确认无回归 — 验证：`uv run pytest` → **629 passed, 1 skipped**（与
       改前基线逐条一致；本轮新增 2 项测试，计数相应 +2）
 
-## 4. 集成门禁
+## 4. 第二轮审计后在本 session 范围内的补正
 
-- [x] 4.1 跑完整门禁 — 验证：`uv run python scripts/run_gates.py` → **exit 0**
+第二轮审计（针对 HEAD `17c7ba3`）共报 A1–A9 / B1–B6 / C1–C4。本节只记
+**落在本 session 写集内**的那些；范围外的见 design.md 的「范围外」节。
+
+- [x] 4.1 F13（NIT）：`scripts/recompute_docstring_numbers.py` 与
+      `tests/test_sphere_docstring_numeric_recompute.py` 各自实现了一遍平台
+      二分，“更新规则写反”有**两处**可回归 — 验证：测试侧**不再实现二分**，
+      改为闭式推导（`sin θ` 舍入为 `1.0` 当且仅当 `sin θ ≥ 1 - 2^-54`，故
+      `δ ≤ sqrt(2^-53)`）加**定义性**验证（`_cap_area(b) == 0.5` 且
+      `_cap_area(nextafter(b,0)) != 0.5`）。二分规则现只存于脚本一处，
+      且作为独立的 MEASUREMENT 与测试的闭式互校
+- [x] 4.2 C2(b) / B2：`break < 1e-13` 这一字面在既有套件中无任何测试钉住
+      （变异为 `1e-9` 时 `tests/test_sphere.py` 全绿） — 验证：新增
+      `test_cap_radius_matches_its_documented_algorithm`（对**文档化算法**
+      的独立复刻，含 `break < 1e-13` 与中点返回）、
+      `test_cap_radius_returns_the_bracket_midpoint_not_an_endpoint`、
+      `test_cap_radius_bracket_is_narrower_than_its_declared_tolerance`；
+      变异 `1e-13 → 1e-9` → 报红
+- [x] 4.3 C2(c) / M9：中点语义原先只由旧的 `tests/test_sphere.py` 守着，
+      本 session 的新文件未纳入 — 验证：4.2 的三项已覆盖，且 4.2 的变异
+      `return 0.5*(lo+hi) → return lo` → 报红
+- [x] 4.4 C4（本 session 范围内的部分）：本 change 改的是 **spec 数值**，
+      而 req-6 的数值层原先**零可执行锚定**（审计的 M10/M11/M12 三类 spec
+      篡改全套件 0 失败） — 验证：新增
+      `test_effective_req6_states_the_correct_n_e_2_attribution`（被推翻的
+      断言必须**不在**文本里）与
+      `test_effective_req6_numbers_match_the_implementation`。后者按
+      **上下文**提取每个数字（绑定到其 frame 词）并要求它**就是**测量值按
+      其自身精度舍入的结果（`float(f"{measured:.{sig}g}")`），因为公差带在
+      7 位有效数字下无法分辨末位（舍入误差与末位改动同量级）。变异：改
+      残差数字 / 换 absolute 与 width 的 frame / 改 overshoot 末位 → 前两类
+      报红；第三类是**浮点恒等**（`float('...7975e-14') ==
+      float('...7974e-14')`），无可分辨的缺陷
+
+## 5. 集成门禁
+
+- [x] 5.1 跑完整门禁 — 验证：`uv run python scripts/run_gates.py` → **exit 0**
       （9 lints 全 PASS、`openspec validate --specs` PASS、anchor coverage
-      74/74 PASS、pytest 629 passed / 1 skipped PASS）。若返回 exit 2
+      74/74 PASS、pytest 631 passed / 1 skipped PASS）。若返回 exit 2
       （`GATE RESULT INVALID`，`req-gov-8`），该结果不可读作通过，须待工作树
       落定后重跑
-- [x] 4.2 确认 delta 可被 sync 消费 — 验证：delta 的 req-6 全文与现行 spec 的
+- [x] 5.2 确认 delta 可被 sync 消费 — 验证：delta 的 req-6 全文与现行 spec 的
       对应块除五处替换外逐词相同（`evidence/build_delta.py` 的逐词 diff）；
       `openspec validate 2026-10-19-fix-ne2-plateau-attribution --strict` 通过
 

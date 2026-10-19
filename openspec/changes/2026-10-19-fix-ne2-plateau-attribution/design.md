@@ -99,6 +99,27 @@ root」。
 更粗的「last 1e-7 below pi/2」覆盖该区域，从未命名或量化；现在它给出了
 `b`、宽度与成因，引用成真。而「落在平台上」是另一回事，与披露是两件事。
 
+## 范围外（本 change 不处置）
+
+以下均为**本 session 写集之外**的项，按 CLAUDE.md §3 只登记不处置：
+
+- **E — `tests/test_sphere.py::test_canonical_voronoi_angle_not_arctan_shortcut`
+  的守卫缺陷**：它对 `inspect.getsource(fn)` 做**朴素子串扫描且含
+  docstring**——散文里写 `sqrt` 会误报（本 session 的 docstring 因此改用
+  `2^(-53/2)` 绕开），而实现里写 `d_c ** 0.5` 反而绕过。该测试是**既有**
+  的，不属本 session 创建；正确修法是把检查限定到 AST body 的 `ast.Call`
+  节点。建议单独立项。
+- **B4 — `schedule.py::gamma_reset_for_phase4` 的 β 域守卫**：实现与 spec
+  一致（`ln(β-1) - ln(32-β)` 与 `ln((β-1)/(32-β))` 相差 1 ulp），缺的是
+  spec **未规定**的失败模式契约；加守卫属新增行为契约，需先立 Requirement。
+  本 session 已裁定“仅登记”。
+- **C4 的全仓部分**：审计指出 req-6 的数值层**完全**无 pytest 守卫
+  （M10/M11/M12 三类 spec 篡改全套件 0 失败）。本 change 只把自己改的那几
+  个数字锚定（见 tasks 4.4），**未**建设全仓的 spec 数值 lint——那是结构性
+  工程，不属本 session。
+- **`tests/test_sphere.py` 的 4 条 ruff 告警**（L6 / 711 / 718 / 1063）：在
+  HEAD 即存在，非本 session 引入。
+
 ## 风险
 
 - **归档吞 anchor**：`openspec archive` 在处理 MODIFIED 块尾边界时会吞掉紧随
