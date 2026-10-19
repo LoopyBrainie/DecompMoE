@@ -104,10 +104,10 @@ assertion value changes; the `_VORONOI_MC_*` constants and every assertion are u
       change's diff (`git diff --cached --name-only`)
 - [x] 7.4 Commit by **explicit paths only** — no `git add -A`, no `git add .`, no `git stash`;
       verify the concurrent session's three paths stay unstaged
-- [ ] 7.5 Archive per `openspec-archive-change`: anchor ledger pre-write → archive → compare
+- [x] 7.5 Archive per `openspec-archive-change`: anchor ledger pre-write → archive → compare
       → surgical restore → re-gate. Anchor counts to preserve: decompmoe-skeleton 23,
       governance 15, wayfinder 38
-- [ ] 7.6 Commit the archive move by explicit paths
+- [x] 7.6 Commit the archive move by explicit paths
 
 ## 8. Deferred, recorded not forgotten
 
