@@ -45,6 +45,22 @@ This change closes the contradiction with `src/decompmoe/sphere.py`, whose
 cross-reference "the plateau disclosed in `canonical_voronoi_angle`" TRUE for
 the first time.
 
+### A second audit (2026-10-19, against HEAD `17c7ba3`) found FOUR further
+defects in the SAME Requirement, all of which the first draft of this change
+had left in place.
+
+| # | location | defect |
+|---|---|---|
+| A1 | req-6 Scenario "d_c = 2 affine degeneration" | `in particular \`canonical_voronoi_angle(N_e, 2) == π/2\` exactly` — `N_e` is a FREE variable, so it reads as "for any `N_e` the result is `π/2`", but the root is `π/N_e`, which is `π/2` only at `N_e = 2`. It also names a FUNCTION, and the function returns a float that is never exactly `π/2` (measured `1.053673e-08` away at `N_e = 2`) |
+| A2 | req-6 body | `canonical_voronoi_angle(N_e, 2)` deviates from `π/N_e` by an amount **independent of `N_e`** (`≈ 4.46e-14` absolute at every `N_e` measured) — the constancy holds only for `N_e >= 4`. It is `1.509903e-14` at `N_e = 3` and `1.053673e-08` at `N_e = 2`, i.e. `2.4e5×` larger, and the sentence's subject is precisely the `N_e = 2` case |
+| A9 | req-6 body | `the implementation DOES attain that identity` — the identity is `G(θ) = θ/π` in the QUADRATURE; the returned float is a bisection approximation to the root, not the root |
+| — | the first draft of THIS change | the `N_e = 2` residual `2.264347e-08` was quoted without its `signature_dim`: the residual GROWS with `signature_dim` (`4.743187e-09` at `2`, `1.517820e-08` at `8`, `2.264347e-08` at `16`, `4.699776e-08` at `64`). Quoting it as a constant of `N_e` is the C6 defect class this change exists to eliminate — committed here, against myself |
+
+The same audit found the first draft's plateau width `= 2^(-53/2)` slightly too
+strong: measured `1.053671194739536e-08` against the closed form
+`1.0536712127723509e-08`, a `1.7e-8` relative gap set by the `2.22e-16` float
+grid near `π/2`, so the delta now says `≈` and states the gap.
+
 > **基线 = HEAD `17c7ba3`** (2026-10-19). All measurements taken there; the
 > evidence script is re-runnable and prints every figure it asserts.
 
@@ -61,6 +77,29 @@ the first time.
   "(residual `< 1e-9` …)" is qualified: it holds for every `N_e >= 3` (with
   measured values) and `N_e = 2` is the single stated exception at
   `2.264347e-08`.
+- **BREAKING (`decompmoe-skeleton` spec text)** — the `d_c = 2` root claim
+  (A1): `canonical_voronoi_angle(N_e, 2)` is restated as targeting `π/N_e`,
+  which is `π/2` only at `N_e = 2`, with the implementation explicitly named
+  as returning an APPROXIMATION to the root rather than the root.
+- **BREAKING (`decompmoe-skeleton` spec text)** — the "independent of `N_e`"
+  deviation claim (A2) is restricted to `N_e >= 4` with the measured per-`N_e`
+  values, and the `N_e = 3` / `N_e = 2` exceptions are named with their own
+  figures.
+- **BREAKING (`decompmoe-skeleton` spec text)** — "the implementation DOES
+  attain that identity" is scoped to the QUADRATURE (A9), distinguishing the
+  quadrature's exactness from the returned float's bracket approximation.
+- **BREAKING (`decompmoe-skeleton` spec text)** — the `N_e = 2` residual is
+  quoted WITH its `signature_dim`, and its growth across `signature_dim` is
+  stated, so the figure can no longer be read as a constant of `N_e`.
+- **`≈` instead of `=`** — the plateau width is stated as
+  `1.0536712e-08` rad ≈ `2^(-53/2)` with the `1.7e-8` relative gap named.
+
+**Companion code corrections** (committed alongside, referenced from
+`tasks.md`): the `sphere.py` docstring's ulp label is corrected (`sin(theta)`
+is ONE ulp under `1.0`; `x = sin^2(theta)` is TWO), the refuted attribution is
+removed from `tests/test_sphere.py`'s comments, assertion messages and
+variable names, and a new guard pins the absolute-distance / plateau-width
+pair so the two cannot be swapped again.
 
 The two figures the clause already quoted — `6.71e-9` relative to `π/N_e` and
 `1.0537e-8` absolute — are **unchanged**; they were correct, and only their

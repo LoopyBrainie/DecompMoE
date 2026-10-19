@@ -25,8 +25,8 @@
 ## 2. 规范文本
 
 - [x] 2.1 生成 `specs/decompmoe-skeleton/spec.md`（`## MODIFIED Requirements`
-      全文替换 req-6）— 验证：body 段的两处替换均命中；`openspec validate
-      --change 2026-10-19-fix-ne2-plateau-attribution --strict` 通过
+      全文替换 req-6）— 验证：body 段的五处替换均命中；`openspec validate
+      2026-10-19-fix-ne2-plateau-attribution --strict` 通过
 - [x] 2.2 确认 req-6 的 `< 1e-9` 界限定为「every `N_e >= 3`」并具名 `N_e = 2`
       的例外 — 验证：delta 文本含 `for every \`N_e >= 3\`` 与
       `2.264347e-08`，且不含无条件的 `(residual \`< 1e-9\`, holding in`
@@ -43,17 +43,51 @@
       Requirement 无 `**Source:**` 字段是既有豁免，delta 不新增该字段
 - [x] 2.7 确认写集未越界 — 验证：`git status --porcelain` 只显示本 change
       目录为未跟踪；`openspec/specs/`、`src/`、`tests/` 均无改动
+- [x] 2.8 修 A1：`d_c = 2` 的根断言去掉自由变量 `N_e` 并区分数学根与实现
+      返回值 — 验证：delta 文本含 `targets \`π/N_e\`, which is \`π/2\` only at
+      \`N_e = 2\`` 与 `never the exact root`，且不含 `== π/2\` exactly`
+- [x] 2.9 修 A2：「与 `N_e` 无关」的偏差声明限定为 `N_e >= 4` 并给出逐点
+      实测值与两个例外 — 验证：delta 文本含 `independent of \`N_e\` for \`N_e
+      >= 4\``、`4.463097e-14`、`4.464484e-14`、`1.509903e-14`、
+      `1.0536733e-08`
+- [x] 2.10 修 A9：把「the implementation DOES attain that identity」限定到
+      QUADRATURE — 验证：delta 文本含 `identity **in the QUADRATURE**`
+- [x] 2.11 修 delta 自身的 frame 缺失：`N_e = 2` 的残差必须带
+      `signature_dim`，并列出其随 `signature_dim` 的增长 — 验证：delta 文本含
+      `2.264347e-08` **at `signature_dim = 16`**、 `4.743187e-09`、
+      `1.517820e-08`、`3.283290e-08`、`4.699776e-08`
+- [x] 2.12 修平台宽度的等号 — 验证：delta 文本含 `≈ \`2^(-53/2)\``（基线
+      `17c7ba3`）与 `1.7e-8` 相对差说明，且不含 `rad = \`2^(-53/2)\``
 
-## 3. 集成门禁
+## 3. 配套实现修正（独立 commit，同一缺陷族）
 
-- [x] 3.1 跑完整门禁 — 验证：`uv run python scripts/run_gates.py` → **exit 0**
+- [x] 3.1 修 `src/decompmoe/sphere.py` 的 ulp 标签：实测 `math.sin(theta)` 为
+      `1 - 2^-53`（`1.0` 之下 **1** 个 ulp），`x = sin^2(theta)` 为
+      `1 - 2^-52`（**2** 个 ulp）；原文把「2 ulps」贴在了 sin 上 —
+      验证：docstring 含 `ONE ulp below \`1.0\`` 与 `TWO ulps`；新增测试
+      `test_n_e_2_ulp_labels_match_the_quantity_they_qualify` 以
+      `nextafter` 双向锁定
+- [x] 3.2 清 `tests/test_sphere.py` 中被推翻的归因：注释、断言消息与变量名
+      `plateau` / `plateau_angle` — 验证：文件中不再出现
+      「lands on the pi/2 plateau」；断言本身未改（其数值正确）
+- [x] 3.3 补 M6 守卫：绝对距离与平台宽度这两个数字必须被钉住且不可互换 —
+      验证：新增测试 `test_absolute_distance_and_plateau_width_are_distinct_figures`
+      用**有符号**差与 `abs=0` 锁定顺序；变异（互换两个数字）→ 报红。
+      `abs=0` 是承重的：`pytest.approx` 的默认 `abs=1e-12` 会吞掉本尺度的
+      全部差异，使「两数必须不同」恒真
+- [x] 3.4 确认无回归 — 验证：`uv run pytest` → **629 passed, 1 skipped**（与
+      改前基线逐条一致；本轮新增 2 项测试，计数相应 +2）
+
+## 4. 集成门禁
+
+- [x] 4.1 跑完整门禁 — 验证：`uv run python scripts/run_gates.py` → **exit 0**
       （9 lints 全 PASS、`openspec validate --specs` PASS、anchor coverage
       74/74 PASS、pytest 629 passed / 1 skipped PASS）。若返回 exit 2
       （`GATE RESULT INVALID`，`req-gov-8`），该结果不可读作通过，须待工作树
       落定后重跑
-- [x] 3.2 确认 delta 可被 sync 消费 — 验证：delta 的 req-6 全文与现行 spec 的
-      对应块除两处替换外逐词相同（`evidence/build_delta.py` 的逐词 diff）；
-      `openspec validate --change <name> --strict` 通过
+- [x] 4.2 确认 delta 可被 sync 消费 — 验证：delta 的 req-6 全文与现行 spec 的
+      对应块除五处替换外逐词相同（`evidence/build_delta.py` 的逐词 diff）；
+      `openspec validate 2026-10-19-fix-ne2-plateau-attribution --strict` 通过
 
 ## Workflow follow-up
 
