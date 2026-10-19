@@ -126,12 +126,22 @@
 
 ## Workflow follow-up
 
-- 评审通过后归档本 change；`/opsx:archive` 前置门禁即 3.1 的命令。
+- 评审通过后归档本 change；`/opsx:archive` 前置门禁即 5.1 的命令。
+- ⚠️ **归档必须走 sync**（`openspec archive` 的默认路径）。本 change 的
+  配套守卫 `tests/test_sphere_docstring_numeric_recompute.py::
+  test_effective_req6_states_the_correct_n_e_2_attribution` 把“生效的 req-6
+  文本”解析为：**待归档的 delta 存在时用 delta，否则用主 spec**。因此
+  归档时若选 “Archive without syncing”，主 spec 将仍保留被推翻的旧句，
+  而 delta 已移入 archive/，该守卫会转红——这是**正确**的行为（spec 确实
+  尚未修正），但会阻断随后的门禁。须先 sync 再移动 changeRoot。
 - 归档时按 `req-gov-10` 走「写账本 → 归档 → 比对 → 手术式补回 → 复测」，
   **禁止重跑 archive** 修复被吞的 anchor——req-6 之后紧跟下一个 Requirement 的
   `<a id="req-…"></a>`，是已知的高危边界（见 design.md 风险节）。
 - sync 写主 spec 前须确认并发 session 的工作树已落定（当前
   `src/decompmoe/sphere.py` / `src/decompmoe/config.py` 由另一 session 在写），
   否则 `run_gates.py` 会报 `GATE RESULT INVALID`（exit 2）。
-- 实现侧无需改动：`src/decompmoe/sphere.py` 的 docstring 已在 commit
-  `17c7ba3` 写明正确机制与两个 frame；本 change 只让 spec 与之对齐。
+- 实现侧的配套修正已随本 change 提交（`64766fd` 修 ulp 标签归属、清
+  `tests/test_sphere.py` 中被推翻的归因；`199a963` 补 bisection 契约守卫与
+  spec 数值锚定）：`src/decompmoe/sphere.py` 的 docstring 自 `17c7ba3` 起即
+  写明正确机制与两个 frame，**可执行行为全程未变**（空白化 docstring 后
+  AST 逐节点相同）。
