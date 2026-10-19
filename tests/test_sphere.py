@@ -642,8 +642,12 @@ def test_voronoi_angle_one_sided_gap() -> None:
 
     Fixtures are chosen so the true gap is tens of thousands of σ, which is
     what makes a strict `≥ 0` meaningful: a sign flip would be visible.
-    Measured gaps: 26.8525°, 11.3372°, 2.4734° — i.e. `3.7e5σ`, `1.6e5σ`
-    and `3.4e4σ` of `5σ` (`_VORONOI_MC_5SIGMA_DEG`). (An earlier revision
+    Measured gaps: 26.8528°, 11.3373°, 2.5047° — i.e. `3.67e5σ`, `1.55e5σ`
+    and `3.43e4σ` of `5σ` (`_VORONOI_MC_5SIGMA_DEG`). (Re-measured at
+    `VORONOI_AREA_SEED = 20260929`; the `26.8525°` / `11.3372°` / `2.4734°`
+    previously quoted here and in `governance` req-gov-1's Scenario were
+    stale, the third by `0.0313°`, while the ratios rounded identically --
+    which is why the drift survived.) (An earlier revision
     quoted 756σ / 319σ / 70σ against a `5σ` of `0.0355°` that was `486×`
     too large.)
     """

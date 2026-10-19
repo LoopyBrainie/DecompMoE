@@ -9,8 +9,14 @@ reference` -- and quoted `1.4635872379108090131680874e-17` under BOTH, while
 also asserting the frames "coincide exactly". Measured, they do not: the
 impl-internal value at the same θ is `9.71445146547012e-17` (N_e=16) and
 `3.469446951953614e-17` (N_e=64). One number, two frames, and a coincidence
-claim that no 16-significant-digit decimal θ can satisfy -- `float64(θ)` is
-never `θ`.
+claim the measured arithmetic does not support. At both evaluation points
+`float64` of the literal differs from the exact decimal -- by `-1.09259e-16`
+(N_e=16) and `+4.00235e-17` (N_e=64), measured as `Decimal(float(lit))`
+against `Decimal(lit_text)`, NOT inferred from Python's shortest-round-trip
+`repr`, which displays an equality that does not exist. That is a measured
+property of these two points, not a general claim about 16-significant-digit
+decimals: a decimal that is float64-representable at that width (e.g.
+`1.500000000000000`) coincides exactly.
 
 This is defect class **C6** in `governance` req-gov-5: a single measured value
 presented under two different reference frames.
