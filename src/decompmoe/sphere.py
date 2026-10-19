@@ -395,18 +395,28 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
     argument gap multiplies the deficit by `2^(1/2)`; measured, `1.6011e-08`
     at 1 ulp against `2.2643e-08` at 2 ulps.
 
-    ⚠️ THE `pi/2` PLATEAU IS A HALF-OPEN INTERVAL, NOT A POINT. Wherever
+    ⚠️ THE `pi/2` PLATEAU IS AN INTERVAL, NOT A POINT. Wherever
     `math.sin(theta)` still rounds to exactly `1.0`, `x = sin^2(theta)` hits
     the `x >= 1.0` early return and this returns `0.5` BY CONSTRUCTION. That
-    set is `[b, pi/2]` with `b = 1.5707963162581846`, i.e. `1.0536712e-08`
-    rad wide — `2^(-53/2)` to 7 significant figures. Measured rather than
-    asserted: `scripts/recompute_docstring_numbers.py` bisects for `b` and
-    checks `_cap_area(b, 16) == 0.5` against
+    set is the CLOSED interval `[b, pi/2]` with `b = 1.5707963162581846`,
+    i.e. `1.0536712e-08` rad wide — `2^(-53/2)` to 7 significant figures.
+    Measured rather than asserted: `scripts/recompute_docstring_numbers.py`
+    bisects for `b` and checks `_cap_area(b, 16) == 0.5` against
     `_cap_area(math.nextafter(b, 0), 16) != 0.5`. The plateau belongs to
-    `x = sin^2(theta)` in float64, not to this function. It is what `N_e = 2`
-    lands on (CONSEQUENCES (3)), and it is what
+    `x = sin^2(theta)` in float64, not to this function, and it is what
     `openspec/specs/decompmoe-skeleton/spec.md` req-6 means by "the plateau
     disclosed in `canonical_voronoi_angle`".
+
+    ⚠️ `N_e = 2` DOES *NOT* LAND ON IT. The bisection stops on its
+    `break < 1e-13` criterion, which at this scale leaves the answer ~95 ulps
+    BELOW `b`: `canonical_voronoi_angle(2, d_c)` returns `1.5707963162581635`,
+    where `math.sin` is `0.9999999999999999` — 2 ulps below `1.0`, NOT `1.0` —
+    and `_cap_area` returns `0.49999997735653384`, NOT `0.5`. That return is
+    therefore the SAME 2-ulp point disclaimed above, and its residual is set
+    by the bisection bracket rather than by the early return. The consequence
+    for the absolute figure below is that `1.053673e-08` is NOT the plateau
+    width `1.0536712e-08`; the two differ by `2.11e-14`, the bisection's
+    overshoot.
 
     CONSEQUENCES.
     (1) The pre-fix prohibition on differencing through or across `pi/2` no
@@ -420,14 +430,15 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
     (2) `_cap_radius` is unaffected because its target `1/N_e` is at most
         `0.5`, and `N_e >= 3` keeps its bisection root strictly below `pi/2`
         (e.g. `canonical_voronoi_angle(3, 16) = 1.4578378442369877`).
-    (3) `N_e = 2` targets exactly `0.5`, so bisection lands on the `pi/2`
-        plateau and this function returns `1.5707963162581635` for EVERY
-        `d_c` — a constant that detects nothing about the signature
-        dimension. That is also why its `d_c = 2` residual looks like a
-        harmless `6.71e-09`: measured, that is `6.7079e-09` RELATIVE to
-        `pi/N_e = pi/2`, while the distance to `pi/2` is its ABSOLUTE
-        counterpart `1.0537e-08`. The two frames must NOT be interchanged —
-        neither figure is quadrature accuracy — and
+    (3) `N_e = 2` targets exactly `0.5`, so bisection converges on the SAME
+        point for every `d_c` and this function returns `1.5707963162581635`
+        for EVERY `d_c` — a constant that detects nothing about the signature
+        dimension. That constant does NOT sit on the plateau described above
+        (see the `N_e = 2` warning), so the `d_c = 2` residual looks like a
+        harmless `6.71e-09` for a second reason as well: measured, that is
+        `6.7079e-09` RELATIVE to `pi/N_e = pi/2`, while the distance to `pi/2`
+        is its ABSOLUTE counterpart `1.0537e-08`. The two frames must NOT be
+        interchanged — neither figure is quadrature accuracy — and
         `openspec/specs/decompmoe-skeleton/spec.md` req-6 pins both by name.
 
     Returns the angle in radians (multiply by 180/π for degrees).

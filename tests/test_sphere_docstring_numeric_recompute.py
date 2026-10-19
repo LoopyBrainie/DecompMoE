@@ -74,6 +74,19 @@ def _table_rows() -> list[re.Match[str]]:
 # --- the measured error table ---------------------------------------------
 
 
+def test_error_table_is_not_empty() -> None:
+    """A reworded table must fail loudly, not silently skip every case.
+
+    Deleting the rows makes pytest report an empty parameter set -- a SKIP,
+    not a failure -- and both parametrized guards vanish without anything ever
+    going red.
+    """
+    rows = _table_rows()
+    assert rows, "the measured-error table is gone from the docstring"
+    assert [m for m in rows if m.group("deg") is not None], "no theta rows left"
+    assert [m for m in rows if m.group("deg") is None], "no 1-ulp row left"
+
+
 @pytest.mark.parametrize(
     ("label", "deg", "x"),
     [
@@ -170,7 +183,7 @@ def test_docstring_plateau_edge_is_measured_not_asserted() -> None:
 
 def test_plateau_width_equals_sqrt_2_pow_minus_53() -> None:
     width = math.pi / 2 - _bisect_plateau_edge()
-    assert width == pytest.approx(PLATEAU_HALF_WIDTH, rel=1e-2)
+    assert width == pytest.approx(PLATEAU_HALF_WIDTH, rel=1e-7)
 
 
 def test_cap_area_is_exactly_half_iff_sine_is_exactly_one() -> None:
@@ -192,18 +205,71 @@ def test_n_e_2_returns_one_constant_for_every_signature_dim() -> None:
 
 
 def test_n_e_2_relative_and_absolute_frames_are_distinct_figures() -> None:
-    """`6.71e-9` is RELATIVE to pi/N_e; the distance to pi/2 is ABSOLUTE."""
+    """The frame WORD must decide which quantity the digit denotes.
+
+    A bare presence check on the digits would let the two frames be swapped
+    with a green suite -- the exact defect class this file exists to remove.
+    """
+    doc = _docstring("canonical_voronoi_angle")
     got = sphere.canonical_voronoi_angle(2, 16)
     absolute = abs(got - math.pi / 2)
     relative = absolute / (math.pi / 2)
 
-    assert relative == pytest.approx(6.71e-9, rel=1e-3)
-    assert absolute == pytest.approx(1.0537e-8, rel=1e-3)
-    # The frames must not be interchangeable: they differ by 1/(pi/2).
-    assert relative != pytest.approx(absolute, rel=1e-3)
+    quoted_relative = float(_capture(r"`([\d.e+-]+)`\s+RELATIVE", doc))
+    quoted_absolute = float(_capture(r"ABSOLUTE counterpart `([\d.e+-]+)`", doc))
+
+    assert quoted_relative == pytest.approx(relative, rel=1e-4)
+    assert quoted_absolute == pytest.approx(absolute, rel=1e-3)
+    # A frame swap must fail: the two differ by a factor of 1/(pi/2).
+    assert quoted_relative != pytest.approx(absolute, rel=1e-2)
+    assert quoted_absolute != pytest.approx(relative, rel=1e-2)
+
+
+def test_n_e_2_does_not_land_on_the_plateau() -> None:
+    """`N_e = 2` stops ~95 ulps BELOW the plateau edge, not on it.
+
+    The bisection answers `break < 1e-13`, not "the first theta mapping to
+    0.5", so the return sits at a 2-ulp argument where `_cap_area` is NOT 0.5.
+    Claiming otherwise makes the residual a consequence of the early return
+    instead of the bracket.
+    """
+    got = sphere.canonical_voronoi_angle(2, 16)
+    edge = _bisect_plateau_edge()
+
+    assert got < edge, "the N_e = 2 answer must sit below the plateau edge"
+    assert math.sin(got) != 1.0
+    assert sphere._cap_area(got, 16) != 0.5
+    # It is the same 2-ulp point the docstring disclaims.
+    two_ulp = math.nextafter(math.nextafter(1.0, 0.0), 0.0)
+    assert sphere._cap_area(got, 16) == _cap_area_at_x(two_ulp)
+
+
+def test_deficit_below_the_plateau_follows_the_stated_scaling_law() -> None:
+    """`eps^(1/2)/B(half, 7.5)` and the `2^(1/2)` frame gap are load-bearing.
+
+    Both figures appear in prose, so without these they could be falsified
+    freely; the law is what makes them true in the first place.
+    """
+    b_half = float(mpmath.beta(mpmath.mpf("0.5"), mpmath.mpf("7.5")))
+    one = math.nextafter(1.0, 0.0)
+    two = math.nextafter(one, 0.0)
+    deficit_1 = 0.5 - _cap_area_at_x(one)
+    deficit_2 = 0.5 - _cap_area_at_x(two)
+
+    assert deficit_1 == pytest.approx(math.sqrt(ULP53) / b_half, rel=1e-6)
+    # Not tighter: `eps^(1/2)/B` is the leading asymptotic term only, so the
+    # ratio carries higher-order and quadrature error (~4e-9). It still pins
+    # the law -- a wrong beta, a wrong exponent or a linear law all miss by
+    # far more.
+    assert deficit_2 / deficit_1 == pytest.approx(math.sqrt(2.0), rel=1e-6)
 
     doc = _docstring("canonical_voronoi_angle")
-    assert "6.7079e-09" in doc and "1.0537e-08" in doc
+    quoted_b = float(_capture(r"`B = ([\d.]+)`", doc))
+    quoted_1 = float(_capture(r"measured, `([\d.e+-]+)`\s+at 1 ulp", doc))
+    quoted_2 = float(_capture(r"against `([\d.e+-]+)` at 2 ulps", doc))
+    assert quoted_b == pytest.approx(b_half, abs=5e-4)
+    assert quoted_1 == pytest.approx(deficit_1, rel=1e-4)
+    assert quoted_2 == pytest.approx(deficit_2, rel=1e-4)
 
 
 # --- the retired sign-change claim ----------------------------------------
@@ -215,13 +281,21 @@ def _true_gpp(theta: float, d_c: int = 16) -> float:
     return (d_c - 2) * math.sin(theta) ** (d_c - 3) * math.cos(theta) / math.exp(log_beta)
 
 
-@pytest.mark.parametrize("h", [1e-2, 1e-3, 1e-4, 1e-5])
-def test_no_sign_change_in_central_difference_gpp(h: float) -> None:
-    """The basis for retiring the 'coarse stencil shows sign changes' claim.
+# Per-width bands, ~5x the measured worst deviation: wide enough to survive a
+# different libm, far too tight to hide a wrong beta parameter.
+_GPP_BAND = {1e-2: 2e-3, 1e-3: 5e-5, 1e-4: 5e-6, 1e-5: 5e-4}
 
-    `G''` is strictly positive on `82 deg - 88 deg`, so a stencil that changes
-    sign there is wrong. This helper does not, at any of the widths the
-    docstring names -- which is why that sentence became HISTORY.
+
+@pytest.mark.parametrize(("h", "band"), sorted(_GPP_BAND.items()))
+def test_central_difference_gpp_matches_the_closed_form(h: float, band: float) -> None:
+    """Sign alone cannot see a wrong beta parameter; magnitude can.
+
+    `G''` is positive on `82 deg - 88 deg` for ANY signature dimension, so a
+    pure sign test passes even when `_cap_area` integrates with the wrong
+    `a`. Comparing the stencil against the closed form pins the whole law --
+    the "stencil agrees with the closed form" discipline the docstring prose
+    already invokes elsewhere. The zero-flip result is what retired the
+    sign-change claim.
     """
     lo, hi = math.radians(82.0), math.radians(88.0)
     n = 61
@@ -235,3 +309,7 @@ def test_no_sign_change_in_central_difference_gpp(h: float) -> None:
         truth = _true_gpp(theta)
         assert truth > 0.0
         assert stencil > 0.0, f"sign change at {math.degrees(theta)} deg, h={h}"
+        assert stencil == pytest.approx(truth, rel=band), (
+            f"stencil {stencil!r} against closed form {truth!r} at "
+            f"{math.degrees(theta)} deg, h={h}"
+        )

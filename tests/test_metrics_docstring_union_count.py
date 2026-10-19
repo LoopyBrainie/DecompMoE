@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import importlib
 import inspect
+import pkgutil
 import re
 
 import pytest
@@ -55,6 +56,17 @@ def _per_module_all() -> dict[str, list[str]]:
 
 def _union(per_module: dict[str, list[str]]) -> list[str]:
     return sorted({sym for symbols in per_module.values() for sym in symbols})
+
+
+def test_submodule_list_matches_the_package() -> None:
+    """The spec calls these "the 13 submodules"; a 14th must not slip in.
+
+    `SUBMODULES` is hard-coded, so without this a new module carrying public
+    symbols would be invisible here and the union would still report 76 --
+    the very number `_UR_WINDOW_STEPS`'s privacy justification rests on.
+    """
+    discovered = sorted(m.name for m in pkgutil.iter_modules(decompmoe.__path__))
+    assert discovered == sorted(SUBMODULES)
 
 
 def test_de_duplicated_union_size_is_76() -> None:

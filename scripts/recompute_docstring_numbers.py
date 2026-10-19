@@ -38,6 +38,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+# The console is gbk on this platform; without this the theta/degree labels
+# below print as mojibake and the verdict table is unreadable.
+sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
 
 # Imported via importlib rather than a top-level `from ... import` so the
 # sys.path bootstrap above runs first without tripping E402.
@@ -213,7 +216,10 @@ def check_gpp_signs() -> None:
     n = 61
     grid = [lo + (hi - lo) * i / (n - 1) for i in range(n)]
     print("         h        sign changes over 82-88 deg      worst |stencil-true|/true")
-    for h in (1e-2, 1e-3, 1e-4, 1e-5):
+    # Per-width bands, ~5x the measured worst: wide enough to survive a
+    # different libm, far too tight to hide a wrong beta parameter.
+    bands = {1e-2: 2e-3, 1e-3: 5e-5, 1e-4: 5e-6, 1e-5: 5e-4}
+    for h, band in sorted(bands.items()):
         flips = 0
         worst = 0.0
         for theta in grid:
@@ -228,9 +234,13 @@ def check_gpp_signs() -> None:
             if truth != 0.0:
                 worst = max(worst, abs(stencil - truth) / abs(truth))
         print(f"         {h:<8g} {flips:<34d} {worst:.3e}")
-        if flips:
-            print(f"                 -> sign changes DO occur at h={h:g}")
-    print("         Decision input only; the prose rewrite follows from these rows.")
+        report(
+            f"claim 3 no sign change, stencil matches closed form at h={h:g}",
+            flips == 0 and worst <= band,
+            f"sign changes={flips}, worst relative deviation={worst:.3e} "
+            f"(band {band:g}); zero flips at every width is what retired the "
+            f"'coarse stencil shows sign changes' claim",
+        )
 
 
 # --- claim 4 / 6: the pi/2 plateau and the N_e=2 frame split ---------------
