@@ -250,7 +250,10 @@ VORONOI_AREA_SAMPLES = 1_000_000
 """Monte-Carlo probe count used by `voronoi_angle` to estimate cell areas.
 
 At the MVP point `(N_e=16, d_c=16)` this gives a standard error of the
-returned mean of `1.461e-5°`, so `5σ ≈ 7.31e-5°`.
+returned mean of `1.461e-5°`, so `5σ ≈ 5 × 1.461e-5°`. That product is
+pinned as `_VORONOI_MC_5SIGMA_DEG` in `tests/test_sphere.py`; this module
+NAMES it rather than binding it, because `src/` must not import `tests/`, so
+the derivation is written here and the evaluated literal lives only there.
 
 The derivation respects the exact constraint `Σ_i A_i ≡ 1` (one `argmax`
 owner per probe ⇒ `Σ_i n_i = M`), so the first-order term of
@@ -266,6 +269,13 @@ VORONOI_AREA_SEED = 20260929
 Measured crosspolytope(32) spread across seeds 0 / 1 / 7 / 42 / 123 / 999 /
 20260929 / 31337 at `VORONOI_AREA_SAMPLES = 1_000_000` is `3.68e-5°`, with a
 per-seed SD of `1.53e-5°` — the predicted `σ = 1.461e-5°` to within `5%`.
+These two figures and that seed set are cited by `governance` req-gov-1
+obligation 7, which is where the peer spec's copy of them lives; a site
+quoting a cross-seed figure MUST name the seeds that produced it, because the
+estimator is randomised and two sites quoting different values for the SAME
+seed set is then decidable rather than a tolerance question. Reproduce with
+`evidence/measure_mc_seeds.py` in change
+`2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance`.
 
 Every one of those seeds lands `6.1e-5° .. 9.8e-5°` BELOW
 `canonical_voronoi_angle(32, 16)`, all the same sign. That is not sampler
@@ -488,16 +498,29 @@ def voronoi_angle(centroids: Tensor) -> float:
     the spread scales as `1/M`, not `1/√M`. At MVP
     (`d_c=16`, `N_e=16`, `M=1_000_000`) the values `G'` and `g''` evaluated at
     `θ₀` are measured in `tests/test_sphere.py` (`_VORONOI_MC_5SIGMA_DEG`),
-    which is their single source of truth; this module keeps no second copy,
-    because two copies drifted apart and each was wrong in a different digit.
+    which is their single source of truth and is now load-bearing: the
+    equal-area witness assertions read `_VORONOI_MC_WITNESS_TOL_DEG`, derived
+    from it as `13.7×`. This module keeps no second copy: where it needs `5σ`
+    it writes the derivation `5 × 1.461e-5°` rather than re-stating the
+    evaluated literal, because `src/` must not import `tests/` and the
+    constant can only be named here, not bound. Two copies did drift apart
+    and each was wrong in a different digit — and the drift
+    was not hypothetical: `governance` req-gov-1 and this module quoted
+    different cross-seed spread and SD for the SAME seed set until change
+    `2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance`
+    measured which one was wrong.
     From those values the standard error is `1.461e-5°` and
-    `5σ ≈ 7.31e-5°` — corroborated by a measured cross-seed SD of `1.353e-5°`
-    (8 seeds). An earlier revision of this docstring derived `0.0071°` by
+    `5σ ≈ 5 × 1.461e-5°` — corroborated by a measured cross-seed SD of `1.5331e-05°`
+    (spread `3.6779e-05°`) over seeds 0 / 1 / 7 / 42 / 123 / 999 / 20260929 /
+    31337, which is the same pair `VORONOI_AREA_SEED`'s own docstring records.
+    An earlier revision of this docstring derived `0.0071°` by
     treating the `N_e` cell areas as independent; that is `486×` too large
-    and is superseded. `abs=1e-3` (`13.7×` this `5σ`) is therefore a safe
+    and is superseded. `_VORONOI_MC_WITNESS_TOL_DEG` = `1.00147e-03°` (`13.7×`
+    this `5σ`, and `27.2×` the measured spread) is therefore a safe
     witness tolerance, not a tight one. Use
     `test_voronoi_angle_equal_area_witness_equal_area_configurations` for the
-    equal-area reference point, where the TRUE gap is `6.5e-5°`.
+    equal-area reference point, where the TRUE gaps are `6.4561e-5°` /
+    `2.4817e-5°` / `2.2667e-5°`.
 
     Degenerate input. A cell that captures no probe has `A_i = 0` and
     contributes `G⁻¹(0) = 0` to the mean, biasing `θ̂` DOWN. This is

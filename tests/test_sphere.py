@@ -338,9 +338,16 @@ second order, `(1/(2N_e))·g''·Σ_i ε_i²` with `g'' = [G⁻¹]'' = −G''/G'�
     Var(Σ ε_i²) ≈ 2·N_e·(A(1−A)/M)²        ⇒ spread scales as 1/M, not 1/√M
     SE       = |g''|·A(1−A)·√2 / (2·√N_e·M) = 1.461e-5 deg
 
-Cross-checked empirically: the SD over 8 probe seeds at fixed `M` measures
-`1.353e-5 deg` (spread `4.20e-5 deg`), i.e. the closed form and the sampler
-agree to ~8%.
+Cross-checked empirically: the per-seed SD over the 8 probe seeds
+`0 / 1 / 7 / 42 / 123 / 999 / 20260929 / 31337` at fixed `M`, on the
+crosspolytope(32) configuration, measures `1.5331e-05 deg` (spread
+`3.6779e-05 deg`), i.e. the closed form and the sampler agree to ~5%. The
+seed set is NAMED because the estimator is randomised: a figure quoted for a
+random variable is only meaningful alongside the seeds that produced it, and
+that is what makes two sites quoting different values for the same seed set a
+decidable defect rather than a tolerance question. Reproduce with
+`evidence/measure_mc_seeds.py` in change
+`2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance`.
 
 An earlier revision derived `5σ = 0.0355 deg` by treating the `N_e` cell
 areas as independent. That ignores `Σ A_i ≡ 1` and is `486×` too large.
@@ -349,6 +356,22 @@ Derived per `openspec/specs/governance/spec.md` req-gov-1 obligation 7
 (statistical-tolerance form): a gap smaller than this MUST NOT be read as
 a real equal-area deviation.
 """
+
+# The exactly-equal-area witnesses below are pinned at `13.7x` this constant,
+# which is the documented witness tolerance of req-gov-1 obligation 7. It is
+# written as a MULTIPLE rather than as a literal so the guard has one source:
+# a change to the estimator's derived spread moves the assertions with it,
+# instead of leaving a docstring and an assertion to drift apart -- which is
+# the failure `sphere.py` already recorded ("two copies drifted apart and each
+# was wrong in a different digit"), and which this repo has since found
+# realised: `governance` and `sphere.py` quoted different cross-seed spread
+# and SD for the SAME named seed set.
+#
+# Numerically this is `1.00147e-03 deg`, i.e. `0.15%` above the `1e-3` these
+# sites previously hardcoded. The widening is deliberate and immaterial: the
+# largest gap either seed set produces is `1.024098e-04 deg`, so the guard
+# keeps ~10x headroom over the signal either way.
+_VORONOI_MC_WITNESS_TOL_DEG = 13.7 * _VORONOI_MC_5SIGMA_DEG
 
 
 def _dup_centroids(d_c: int, copies: int) -> torch.Tensor:
@@ -441,10 +464,10 @@ def test_voronoi_measurement_layer() -> None:
     just small in absolute terms. A 5σ bound would therefore be the wrong
     threshold (it rejects a real signal); the `0.2°` bound below instead
     states the property this test exists to protect, that the two quantities
-    now live in the same neighbourhood. `0.2°` is 5x the true gap and 1.2x
-    the estimator's `5σ = 7.31e-5°` x 2700, so it has ample headroom while
-    still rejecting the superseded statistic. For direction-only checks see
-    `test_voronoi_angle_one_sided_gap`.
+    now live in the same neighbourhood. `0.2°` is 5x the true gap and ~2736x
+    the estimator's `5σ` (`_VORONOI_MC_5SIGMA_DEG`), so it has ample headroom
+    while still rejecting the superseded statistic. For direction-only checks
+    see `test_voronoi_angle_one_sided_gap`.
     """
     torch.manual_seed(0)
     N_e, d_c = 16, 16
@@ -512,13 +535,13 @@ def test_voronoi_angle_known_answer_crosspolytope() -> None:
     assert crosspolytope.shape == (32, d_c)
 
     theta = sphere.voronoi_angle(crosspolytope)
-    assert math.degrees(theta) == pytest.approx(62.5444, abs=1e-3), (
+    assert math.degrees(theta) == pytest.approx(62.5444, abs=_VORONOI_MC_WITNESS_TOL_DEG), (
         f"actual={math.degrees(theta)} deg — voronoi_angle's output on the "
         f"crosspolytope changed; if the formula was fixed on purpose, update "
         f"this witness together with the sphere.py docstring"
     )
     canonical = sphere.canonical_voronoi_angle(32, d_c)
-    assert abs(theta - canonical) < math.radians(1e-3), (
+    assert abs(theta - canonical) < math.radians(_VORONOI_MC_WITNESS_TOL_DEG), (
         f"actual_delta_deg={math.degrees(abs(theta - canonical))} — the "
         f"crosspolytope is exactly equal-area, so the measurement must land "
         f"on the canonical angle"
@@ -547,10 +570,12 @@ def test_voronoi_angle_equal_area_witness_equal_area_configurations() -> None:
     equal-area, so this separates "the sites look spread out" from "the
     cells are equal-area" — the distinction a Voronoi measure must track.
 
-    Tolerance `abs=1e-3` degrees is `13.7x` the derived `5σ = 7.31e-5 deg`
-    and `23.8x` the measured cross-seed spread (`4.20e-5 deg`, 8 seeds), per
-    req-gov-1 obligation 7. Measured gaps: 6.5e-5 / 1.0e-4 / 0.0 deg
-    respectively.
+    Tolerance `_VORONOI_MC_WITNESS_TOL_DEG` (`13.7x` the derived `5σ`
+    `_VORONOI_MC_5SIGMA_DEG`) is `27.2x` the measured cross-seed spread
+    (`3.6779e-05 deg` over the 8 seeds `0 / 1 / 7 / 42 / 123 / 999 /
+    20260929 / 31337`), per req-gov-1 obligation 7. Measured gaps at
+    `VORONOI_AREA_SEED = 20260929`, `VORONOI_AREA_SAMPLES = 1_000_000`:
+    `6.4561e-5` / `2.4817e-5` / `2.2667e-5` deg respectively.
     """
     torch.manual_seed(0)
     d_c = 16
@@ -563,11 +588,11 @@ def test_voronoi_angle_equal_area_witness_equal_area_configurations() -> None:
         N_e = centroids.shape[0]
         theta = sphere.voronoi_angle(centroids)
         canonical = sphere.canonical_voronoi_angle(N_e, d_c)
-        assert math.degrees(theta) == pytest.approx(62.5444 if N_e == 32 else math.degrees(canonical), abs=1e-3), (
+        assert math.degrees(theta) == pytest.approx(62.5444 if N_e == 32 else math.degrees(canonical), abs=_VORONOI_MC_WITNESS_TOL_DEG), (
             f"actual={math.degrees(theta)} deg for {name} — an exactly "
             f"equal-area tessellation must reproduce the canonical angle"
         )
-        assert abs(theta - canonical) < math.radians(1e-3), (
+        assert abs(theta - canonical) < math.radians(_VORONOI_MC_WITNESS_TOL_DEG), (
             f"actual_delta_deg={math.degrees(abs(theta - canonical))} for {name}"
         )
 
@@ -584,7 +609,7 @@ def test_voronoi_angle_not_degenerate_mean_area_form() -> None:
     Both fixtures below are wildly non-equal-area. Measured per-cell θ̂ vs
     the degenerate form: 40.3868° vs 67.2394° (26.85° apart) and 64.7660°
     vs 67.2394° (2.47° apart). The `1.0°` threshold is below the smaller
-    separation and ~1.4e4x the estimator's `5σ = 7.31e-5°`.
+    separation and ~1.4e4x the estimator's `5σ` (`_VORONOI_MC_5SIGMA_DEG`).
     """
     torch.manual_seed(0)
     d_c = 16
@@ -618,8 +643,9 @@ def test_voronoi_angle_one_sided_gap() -> None:
     Fixtures are chosen so the true gap is tens of thousands of σ, which is
     what makes a strict `≥ 0` meaningful: a sign flip would be visible.
     Measured gaps: 26.8525°, 11.3372°, 2.4734° — i.e. `3.7e5σ`, `1.6e5σ`
-    and `3.4e4σ` of `5σ = 7.31e-5°`. (An earlier revision quoted 756σ / 319σ
-    / 70σ against a `5σ` of `0.0355°` that was `486×` too large.)
+    and `3.4e4σ` of `5σ` (`_VORONOI_MC_5SIGMA_DEG`). (An earlier revision
+    quoted 756σ / 319σ / 70σ against a `5σ` of `0.0355°` that was `486×`
+    too large.)
     """
     torch.manual_seed(0)
     d_c = 16

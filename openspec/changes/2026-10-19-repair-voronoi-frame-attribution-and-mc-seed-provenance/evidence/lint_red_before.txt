@@ -1,0 +1,34 @@
+# C6 lint: discrimination evidence (task 4.1 / 4.3)
+#
+# Snapshot = the three live peer specs as of HEAD 8a62bc5, i.e. BEFORE this
+# change was applied (extracted with `git show HEAD:openspec/specs/<cap>/spec.md`).
+# Verified pre-change: 'coincide exactly' present, and the withdrawn clause present
+# in governance (3 sites) and decompmoe-skeleton (1 site).
+#
+# $ uv run python <snapshot>/scripts/lint_no_frame_value_collision.py
+
+lint_no_frame_value_collision: 1 C6 violation(s)
+
+  value 1.4635872379108090131680874e-17 is credited to 2 different reference frames:
+    openspec/specs/governance/spec.md:20: impl-internal reference
+    openspec/specs/governance/spec.md:21: true closed-form reference
+
+C6 -- a single measured value presented under two different
+reference frames. Re-measure each labelled path at the evaluation
+point it names and give each its OWN value; a divergence is a defect
+signal, not a matter of which one to quote. See
+`governance` req-gov-5 defect class C6, and change
+2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance
+evidence/measure_frames.py for the recomputation entry point.
+exit=1
+
+==============================================================
+
+# $ uv run python scripts/lint_no_frame_value_collision.py   # post-change tree
+
+lint_no_frame_value_collision: OK (no high-precision value is credited to two reference frames)
+exit=0
+
+# Verdict: the same binary reports the shared-value C6 defect on the
+# pre-change tree and green on the post-change tree, so its green is a
+# result rather than a permanently-satisfied check.
