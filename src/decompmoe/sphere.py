@@ -158,7 +158,7 @@ def _betainc_regularized(x: float, a: float, b: float) -> float:
         θ = 60.0°      x = 0.7499999999999999   abs 1.22e-17   rel 2.97e-16
         θ = 82.6036°   x = 0.9834277406156522   abs 3.58e-16   rel 5.75e-16
         θ = 89.999°    x = 0.9999999996953826   abs 5.45e-16   rel 5.45e-16
-        θ = 89.99999°  x = 0.9999999999695371   abs 6.80e-16   rel 6.80e-16
+        θ = 89.99999°  x = 0.9999999999999696   abs 5.98e-16   rel 5.98e-16
         1 − 1 ulp      x = 0.9999999999999999   abs 6.45e-16   rel 6.45e-16
 
     On the small-`x` side (`a = 1/2`, i.e. `signature_dim = 2`) the errors are
@@ -388,8 +388,25 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
     Note the argument reached from below is `x = math.sin(pi/2 - 1e-7) ** 2 =
     0.99999999999999`, which is **90 ulps** below `1.0` — NOT
     `math.nextafter(1.0, 0)`. The two are distinct: at the 1-ulp neighbour the
-    helper returns `0.49999997735653384`, at the 90-ulp point
-    `0.4999998481030135`.
+    helper returns `0.4999999839886515`, at the 90-ulp point
+    `0.4999998481030135`. The figure `0.49999997735653384` belongs to NEITHER
+    of those two — it is the 2-ulp point. Below the plateau the deficit
+    scales as `eps^(1/2)/B(1/2, 7.5)` with `B = 0.658`, so doubling the
+    argument gap multiplies the deficit by `2^(1/2)`; measured, `1.6011e-08`
+    at 1 ulp against `2.2643e-08` at 2 ulps.
+
+    ⚠️ THE `pi/2` PLATEAU IS A HALF-OPEN INTERVAL, NOT A POINT. Wherever
+    `math.sin(theta)` still rounds to exactly `1.0`, `x = sin^2(theta)` hits
+    the `x >= 1.0` early return and this returns `0.5` BY CONSTRUCTION. That
+    set is `[b, pi/2]` with `b = 1.5707963162581846`, i.e. `1.0536712e-08`
+    rad wide — `2^(-53/2)` to 7 significant figures. Measured rather than
+    asserted: `scripts/recompute_docstring_numbers.py` bisects for `b` and
+    checks `_cap_area(b, 16) == 0.5` against
+    `_cap_area(math.nextafter(b, 0), 16) != 0.5`. The plateau belongs to
+    `x = sin^2(theta)` in float64, not to this function. It is what `N_e = 2`
+    lands on (CONSEQUENCES (3)), and it is what
+    `openspec/specs/decompmoe-skeleton/spec.md` req-6 means by "the plateau
+    disclosed in `canonical_voronoi_angle`".
 
     CONSEQUENCES.
     (1) The pre-fix prohibition on differencing through or across `pi/2` no
@@ -407,8 +424,11 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
         plateau and this function returns `1.5707963162581635` for EVERY
         `d_c` — a constant that detects nothing about the signature
         dimension. That is also why its `d_c = 2` residual looks like a
-        harmless `6.71e-09`: that figure is the distance to `pi/2`, not
-        quadrature accuracy.
+        harmless `6.71e-09`: measured, that is `6.7079e-09` RELATIVE to
+        `pi/N_e = pi/2`, while the distance to `pi/2` is its ABSOLUTE
+        counterpart `1.0537e-08`. The two frames must NOT be interchanged —
+        neither figure is quadrature accuracy — and
+        `openspec/specs/decompmoe-skeleton/spec.md` req-6 pins both by name.
 
     Returns the angle in radians (multiply by 180/π for degrees).
     """
@@ -466,8 +486,14 @@ def voronoi_angle(centroids: Tensor) -> float:
     `_QUAD_RTOL` relative (capped at `_QUAD_MAX_PANELS`); the rule is
     adaptive, so the effective step a stencil sees is not something a caller
     may assume. The true `G''` over `82°`–`88°` runs `+0.74`…`+2.61`,
-    strictly positive — the sign changes a coarse stencil shows there are
-    QUADRATURE ARTEFACT. Nor is the ban escapable by shrinking the step: the
+    strictly positive. ⚠️ HISTORY — an EARLIER revision asserted in the present
+    tense that "the sign changes a coarse stencil shows there are QUADRATURE
+    ARTEFACT". That held for the PRE-FIX helper and is FALSE of this one: at
+    `h = 1e-2 / 1e-3 / 1e-4 / 1e-5` over a 61-point sweep of `82°`–`88°` this
+    helper shows ZERO sign changes at every width
+    (`scripts/recompute_docstring_numbers.py`). The ban on differencing still
+    stands, but for the truncation reason below rather than for artefacts.
+    Nor is it escapable by shrinking the step: the
     stencil error is dominated by `_QUAD_RTOL`, not by truncation, so `h = 1e-4`
     is already the optimum at `82.6036°` (`rel = 6.8e-8`) and every smaller `h`
     makes it WORSE (`h = 1e-5` → `2.6e-6`). Track the closed form at ONE width

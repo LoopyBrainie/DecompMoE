@@ -82,7 +82,7 @@ _TABLE_ROW = re.compile(
 
 
 def check_table() -> None:
-    print("\n=== claim 1  sphere.py:158-162  angle-label / x pairing ===")
+    print("\n=== claim 1  _betainc_regularized docstring, angle/x pairing ===")
     doc = _norm(src_text("src/decompmoe/sphere.py"))
     rows = list(_TABLE_ROW.finditer(doc))
     if not rows:
@@ -127,7 +127,7 @@ def check_error_columns(rows: list[re.Match[str]]) -> None:
     reference by ~4e-17, which `I_x`'s ~1/(2*sqrt(1-x)) sensitivity near
     x = 1 amplifies into a ~1e-12 phantom error.
     """
-    print("\n=== claim 1  sphere.py:158-162  abs/rel columns vs mpmath ===")
+    print("\n=== claim 1  _betainc_regularized docstring, abs/rel vs mpmath ===")
     a_exact, b_exact = mpmath.mpf("7.5"), mpmath.mpf("0.5")
     for row in rows:
         label = " ".join(row.group("label").split())
@@ -161,7 +161,7 @@ def _cap_area_at_x(x: float, d_c: int) -> float:
 
 
 def check_ulp_neighbours() -> None:
-    print("\n=== claim 2  sphere.py:386-389  1-ulp neighbour attribution ===")
+    print("\n=== claim 2  canonical_voronoi_angle docstring, 1-ulp attribution ===")
     d_c = 16
     doc = _norm(src_text("src/decompmoe/sphere.py"))
     m = re.search(
@@ -207,7 +207,7 @@ def _true_gpp(theta: float, d_c: int) -> float:
 
 
 def check_gpp_signs() -> None:
-    print("\n=== claim 3  sphere.py:465-467  G'' sign across stencil widths ===")
+    print("\n=== claim 3  voronoi_angle docstring, G'' sign across widths ===")
     d_c = 16
     lo, hi = math.radians(82.0), math.radians(88.0)
     n = 61
@@ -299,7 +299,7 @@ def check_plateau_and_frame() -> None:
     print(f"         returned            = {got!r}")
     print(f"         absolute |th - pi/2| = {absolute:.6e}")
     print(f"         relative to pi/N_e  = {relative:.6e}")
-    print("         spec decompmoe-skeleton/spec.md:157 claims absolute 1.0537e-8 / relative 6.71e-9")
+    print("         decompmoe-skeleton req-6 Scenario claims absolute 1.0537e-8 / relative 6.71e-9")
     report(
         "claim 6 relative figure is the pi/N_e-normalised one",
         abs(relative - 6.71e-9) < 5e-12,
@@ -312,7 +312,7 @@ def check_plateau_and_frame() -> None:
 # --- claim 8: metrics.py `__all__` counts ----------------------------------
 
 def check_public_surface() -> None:
-    print("\n=== claim 8  metrics.py:73-74  public-surface counts ===")
+    print("\n=== claim 8  _UR_WINDOW_STEPS comment, public-surface counts ===")
     submodules = [
         "beta", "config", "contracts", "distance", "experts", "extraction",
         "gating", "loss", "metrics", "safeguards", "schedule", "sphere", "viz",
