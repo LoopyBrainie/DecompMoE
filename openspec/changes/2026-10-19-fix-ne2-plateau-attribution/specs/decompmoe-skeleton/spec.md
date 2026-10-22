@@ -25,7 +25,7 @@ The package SHALL provide `canonical_voronoi_angle(num_experts: int, signature_d
   - **Superseded**: the previously quoted θ-discrepancy `~8.49e-7 rad` (N_e=16) / `~8.79e-9 rad` (N_e=64) and the `< 1 ppm` / `6.63 ppm` bounds were measures of `_betainc_regularized`'s systematic error (`8.29147e-7` in `I_x`; `0.72326 ppm` / `0.00861 ppm` in θ; `6.63313 ppm` relative in `I_x`). With the integrator conforming to its declared intent these collapse to the quadrature error of a single implementation, leaving the two-frame apparatus without content
 
 #### Scenario: no hard-coded table values
-- **WHEN** `src/decompmoe/sphere.py` is grepped for the MVP values `0.9076`, `0.4494`, `0.380`, `0.0971`
+- **WHEN** `src/decompmoe/sphere.py` is grepped for the deleted table's refuted values `0.9076`, `0.4494`, `0.380`, `0.0971`
 - **THEN** zero matches (no fast-path table — every input must bisect)
 
 #### Scenario: Realized measurement layer reproduces the canonical angle on an exactly equal-area tessellation
