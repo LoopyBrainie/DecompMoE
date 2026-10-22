@@ -1,0 +1,26 @@
+torch 2.12.1+cu130  cpu capability DEFAULT
+protocol P: seed=0, dtype outer float64->float32, widths inner (8, 16, 32, 128, 512, 1024, 4096, 16384), 20 draws x 256 rows, aggregation max |out.pow(2).sum(-1) - 1.0|
+
+the `vs 4*eps` column and the rows marked `(retired series)` are the RECORD of the
+per-width ratio series this change retires; no claim is made about them.
+
+dtype                 d_c          worst  vs 4*eps   vs d_c*eps  4*eps envelope  d_c*eps bound
+----------------------------------------------------------------------------------------------
+torch.float64           8   4.440892e-16    0.500x       0.250x    8.881784e-16   1.776357e-15
+torch.float64          16   5.551115e-16    0.625x       0.156x    8.881784e-16   3.552714e-15  <- MVP 4*eps (retired series)
+torch.float64          32   4.440892e-16    0.500x       0.062x    8.881784e-16   7.105427e-15
+torch.float64         128   5.551115e-16    0.625x       0.020x    8.881784e-16   2.842171e-14
+torch.float64         512   7.771561e-16    0.875x       0.007x    8.881784e-16   1.136868e-13
+torch.float64        1024   9.992007e-16    1.125x       0.004x    8.881784e-16   2.273737e-13
+torch.float64        4096   1.554312e-15    1.750x       0.002x    8.881784e-16   9.094947e-13  <- 4*eps exceeded here (retired series)
+torch.float64       16384   2.664535e-15    3.000x       0.001x    8.881784e-16   3.637979e-12
+torch.float32           8   3.576279e-07    0.750x       0.375x    4.768372e-07   9.536743e-07
+torch.float32          16   3.576279e-07    0.750x       0.188x    4.768372e-07   1.907349e-06  <- MVP 4*eps (retired series)
+torch.float32          32   3.576279e-07    0.750x       0.094x    4.768372e-07   3.814697e-06
+torch.float32         128   2.384186e-07    0.500x       0.016x    4.768372e-07   1.525879e-05
+torch.float32         512   3.576279e-07    0.750x       0.006x    4.768372e-07   6.103516e-05
+torch.float32        1024   3.576279e-07    0.750x       0.003x    4.768372e-07   1.220703e-04
+torch.float32        4096   4.768372e-07    1.000x       0.001x    4.768372e-07   4.882812e-04
+torch.float32       16384   8.940697e-07    1.875x       0.000x    4.768372e-07   1.953125e-03
+
+OK: the dimension-dependent bound d_c*eps holds at every swept width in both dtypes

@@ -6,14 +6,37 @@ ST-03 / Req 5 (Steps 2 + 4), Req 11 (Voronoi self-consistency at β = 16).
 from __future__ import annotations
 
 import ast
+import importlib.util
 import inspect
 import math
+import sys
 from pathlib import Path
 
 import pytest
 import torch
 
 from decompmoe import config, extraction, sphere
+
+# The shared measurement: protocol P, the sweep, and the reading of
+# `req-19`'s own text. Loaded via importlib rather than the import system,
+# because `scripts/` is not on the pyproject-managed pythonpath (mirrors
+# `tests/test_lint_ticket_annotation_form.py`). This file used to re-implement
+# the sampling inline, and the two copies could drift apart silently -- see
+# `tests/test_sphere_residual_ratio_protocol.py::test_the_residual_bound_test_consumes_the_shared_measurement`.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_MEASUREMENT_PATH = _REPO_ROOT / "scripts" / "verify_residual_ratio_protocol.py"
+_measurement_spec = importlib.util.spec_from_file_location(
+    "_verify_residual_ratio_protocol_under_test", _MEASUREMENT_PATH
+)
+assert _measurement_spec is not None and _measurement_spec.loader is not None
+V = importlib.util.module_from_spec(_measurement_spec)
+# The module MUST be registered in `sys.modules` before it is executed:
+# `@dataclass` resolves the defining module through `sys.modules[cls.__module__]`
+# while the class body is being created, and an unregistered module makes
+# that lookup fail.
+sys.modules[_measurement_spec.name] = V
+_measurement_spec.loader.exec_module(V)
+del _measurement_spec
 
 # ---------------------------------------------------------------------------
 # Spherical L2 normalization (Req 5: ε-safety + idempotence)
@@ -1800,66 +1823,41 @@ def test_betainc_error_uniform_toward_one() -> None:
 
 
 def test_spherical_l2_normalize_residual_dimension_dependent_bound() -> None:
-    """`|pow(2).sum(-1) - 1| <= d*eps` for any width; `4*eps` only at MVP."""
-    torch.manual_seed(0)
+    """`|pow(2).sum(-1) - 1| <= d*eps` for any width; per width, not per constant.
 
-    eps64 = 2.220446049250313e-16
-    eps32 = 1.1920928955078125e-07
-    envelope64 = 4 * eps64
-    envelope32 = 4 * eps32
-    # integer/float closed forms: the 4-ulp MVP envelope is pinned at its own
-    # value, bare `==`, because it is a claimed literal the spec quotes.
-    assert envelope64 == 8.881784197001252e-16, f"actual={envelope64}"
-    assert envelope32 == 4.768371582031250e-07, f"actual={envelope32}"
+    The bound is DIMENSION-DEPENDENT and `req-19` claims no fixed multiplier:
+    a `d_c`-term accumulation carries the relative-error term `gamma_(d_c-1)`,
+    which grows with `d_c`, so a guarantee accounting for it cannot be a
+    constant. The Requirement's `d_c*eps` is a guarantee ON THE MEASURED
+    RESIDUAL; it is not a restatement of that term, which bounds the
+    accumulation alone -- the pipeline also rounds at the norm's own
+    summation, the square root, the division and the squaring.
 
-    # MVP width is the signature dim, frozen at 16 by CLAUDE.md section 5.
-    mvp_dim = 16
-    assert mvp_dim == 16, f"actual={mvp_dim}"
+    The measurement lives in `scripts/verify_residual_ratio_protocol.py`:
+    ONE implementation, shared with the guard that checks the Requirement's
+    text against it. This test used to re-implement the sampling inline, and
+    the two copies could drift apart silently -- changing the script's row
+    count left this test measuring a different thing while both kept passing.
+    """
+    measured = V.sweep()
+    literals = V.spec_literals()
 
-    # Widths chosen to straddle the point where a fixed 4-ulp constant stops
-    # being valid, so the universal-constant failure is actually exercised.
-    #
-    # The tuple's ORDER is part of the measurement protocol, not presentation.
-    # Every cell draws from one shared RNG stream whose position is fixed by
-    # this exact ordering, so appending a width is safe but reordering or
-    # inserting one changes the readings of the cells around it. `req-19`
-    # quotes the resulting ratios and states the protocol inline; this loop is
-    # the machine execution of it, and the two must agree verbatim.
-    dims = (8, 16, 32, 128, 512, 1024, 4096, 16384)
-    for dtype, eps, envelope in (
-        (torch.float64, eps64, envelope64),
-        (torch.float32, eps32, envelope32),
-    ):
-        worst_overall = 0.0
-        worst_at = None
-        worst_at_mvp = 0.0
-        for dim in dims:
-            worst = 0.0
-            for _ in range(20):
-                z = torch.randn(256, dim, dtype=dtype)
-                out = sphere.spherical_l2_normalize(z)
-                dev = float((out.pow(2).sum(-1) - 1.0).abs().max())
-                if dev > worst:
-                    worst = dev
-            if dim == mvp_dim:
-                worst_at_mvp = worst
-            if worst > worst_overall:
-                worst_overall, worst_at = worst, dim
-            # THE governing claim: analytic, dimension-dependent, testable at
-            # ANY width. A fixed constant cannot be written here.
-            assert worst <= dim * eps, (
-                f"actual_worst={worst:.6e} at dim={dim} for {dtype}; the "
-                f"dimension-dependent bound is dim*eps = {dim * eps:.6e}. "
-                f"The exact `== 1.0` equality is NOT attainable under IEEE-754"
-            )
-        # The 4-ulp envelope is a CLAIM only at the MVP width; scoped to it.
-        assert worst_at_mvp <= envelope, (
-            f"actual_worst_at_mvp_dim={worst_at_mvp:.6e} at dim={mvp_dim} for "
-            f"{dtype}; the 4-ulp envelope quoted by the spec is {envelope:.6e}. "
-            f"Note the overall worst over all swept widths is "
-            f"{worst_overall:.6e} at dim={worst_at} — that is exactly why the "
-            f"envelope MUST NOT be stated universally"
+    for (dtype, dim), cell in measured.items():
+        eps = V.eps_for(dtype, literals)
+        # THE governing claim: dimension-dependent, testable at ANY width.
+        # A fixed constant cannot be written here.
+        assert cell.worst <= dim * eps, (
+            f"actual_worst={cell.worst:.6e} at dim={dim} for {dtype}; the "
+            f"dimension-dependent bound is dim*eps = {dim * eps:.6e}. "
+            f"The exact `== 1.0` equality is NOT attainable under IEEE-754"
         )
+
+    # NOT every row compares bit-equal to 1.0, which is why the Scenario
+    # MUST NOT be restated as a bare `==`. Counted, not assumed.
+    assert any(cell.rows_not_bit_equal for cell in measured.values()), (
+        "every row compared bit-equal to 1.0 across the swept widths; the "
+        "bare `==` form is excluded by the Scenario only while some rows differ"
+    )
 
 
 def test_extreme_value_aggregation_is_monotone_in_row_count() -> None:
