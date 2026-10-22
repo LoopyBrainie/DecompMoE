@@ -8,16 +8,12 @@ from __future__ import annotations
 import ast
 import inspect
 import math
-import re
-import textwrap
 from pathlib import Path
 
 import pytest
 import torch
 
-from decompmoe import config
-from decompmoe import extraction
-from decompmoe import sphere
+from decompmoe import config, extraction, sphere
 
 # ---------------------------------------------------------------------------
 # Spherical L2 normalization (Req 5: ε-safety + idempotence)
@@ -56,7 +52,7 @@ def test_spherical_l2_normalize_default_eps_is_1e_6() -> None:
     Formula": "The default `eps` SHALL equal `1e-6`."
 
     The sibling `extract_C` default is pinned the same way at
-    `tests/test_extraction.py::test_extract_c_signature` — the guard was
+    `tests/test_extraction.py::test_extract_C_signature` — the guard was
     missing here while present there, so moving the default from `1e-6` to
     `1e-5` left the whole suite green. `abs=1e-12` is the zero-tolerance pin
     for a closed-form float claim (governance req-gov-1 obligation 2) and
@@ -75,9 +71,10 @@ def test_spherical_l2_normalize_default_eps_is_1e_6() -> None:
 # ---------------------------------------------------------------------------
 
 
-#: The four MVP values the deleted hard-coded table carried. `decompmoe-skeleton`
-#: req-6's Scenario "no hard-coded table values" prescribes grepping exactly
-#: these, so the guard greps exactly these.
+#: The four literals `decompmoe-skeleton` req-6's Scenario "no hard-coded
+#: table values" prescribes grepping for: the two refuted angles (`0.9076` /
+#: `0.4494`) and the two refuted cap radii (`0.380` / `0.0971`) that the
+#: deleted `_VORONOI_MVP_TABLE` and its measurement layer carried.
 _MVP_TABLE_VALUES = ("0.9076", "0.4494", "0.380", "0.0971")
 
 
@@ -87,13 +84,23 @@ def test_no_hardcoded_table_values() -> None:
     Spec: skeleton "Voronoi Self-Consistency Threshold", Scenario
     "no hard-coded table values" — every input must bisect.
 
-    The Scenario's prescribed check greps the four MVP **values**
+    The Scenario's prescribed check greps the four literals
     (`0.9076` / `0.4494` / `0.380` / `0.0971`); this test implements that
-    form. The match is **value-level**: the literal must not be a substring
-    of a longer number. The Scenario names *the MVP values*, so `0.38012` —
-    a different number — is not a hit; a bare substring grep would report
-    it as one, and that false positive is a defect in the guard rather than
-    in the code.
+    form LITERALLY, as a substring grep. The four are the refuted MVP
+    measurements that the deleted `_VORONOI_MVP_TABLE` and its measurement
+    layer carried — the angles θ ≈ 52.00° / 25.45° and the cap radii
+    r ≈ 0.380 / 0.0971 (introduced in `af91717`, deleted in `c919b3d`).
+
+    The match is deliberately a raw substring, because that is what "grepped
+    for" means: `0.9076000000000001` (the refuted angle plus float noise) and
+    `10.380` (the refuted radius as a suffix) both hide the refuted value's
+    TEXT and must be caught. A boundary-exact variant was tried and
+    REJECTED: it loses those two true positives, and the only thing it buys
+    — not reporting `0.38012`, a different number that merely contains the
+    digit sequence — is a leniency the Scenario does not ask for. The
+    tripwire's job is to make those exact strings impossible to reintroduce;
+    if a future constant legitimately contains one, the remedy is to
+    re-derive that constant or amend the Scenario, not to widen the grep.
 
     This check alone does NOT enforce the Scenario's stated intent ("no
     fast-path table — every input must bisect"): a table carrying the
@@ -103,18 +110,84 @@ def test_no_hardcoded_table_values() -> None:
     """
     src = Path(sphere.__file__).read_text(encoding="utf-8")
     for literal in _MVP_TABLE_VALUES:
-        hit = re.search(rf"(?<![\d.]){re.escape(literal)}(?![\d])", src)
-        assert hit is None, (
-            f"sphere.py must not contain the hard-coded MVP value {literal} "
-            f"(no fast-path table — every input must bisect); "
-            f"actual={hit.group(0) if hit else None!r} at offset "
-            f"{hit.start() if hit else -1}"
+        assert literal not in src, (
+            f"sphere.py must not contain the literal {literal!r} carried by the "
+            f"deleted hard-coded table (no fast-path table — every input must "
+            f"bisect)"
         )
     # Historical tripwire on the deleted table's IDENTIFIER: the value grep
     # above cannot cover a table renamed to something else.
     assert "_VORONOI_MVP_TABLE" not in src, (
         "sphere.py must not contain _VORONOI_MVP_TABLE (all inputs must bisect)"
     )
+
+
+def _is_int_pair(node: ast.AST) -> bool:
+    """True for a 2-tuple of int constants — the `(N_e, d_c)` key shape."""
+    if not isinstance(node, ast.Tuple) or len(node.elts) != 2:
+        return False
+    return all(
+        isinstance(e, ast.Constant) and isinstance(e.value, int) and not isinstance(e.value, bool)
+        for e in node.elts
+    )
+
+
+def _holds_int_pair(node: ast.AST) -> bool:
+    """True if the container literal holds a `(N_e, d_c)`-shaped element."""
+    if _is_int_pair(node):
+        return True
+    if isinstance(node, ast.Dict):
+        return any(_holds_int_pair(k) for k in node.keys if k is not None)
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return any(_holds_int_pair(e) for e in node.elts)
+    return False
+
+
+def _has_constant_keys(node: ast.AST) -> bool:
+    """True for a dict whose keys are compile-time constants.
+
+    A LOOKUP TABLE is keyed by constants (`(16, 16) -> 1.1735…`); a memo
+    cache is keyed by runtime values. Only the former is the shape this
+    guard is about, so only the former is reported.
+    """
+    if isinstance(node, ast.Dict):
+        return any(
+            k is not None and (isinstance(k, ast.Constant) or _is_int_pair(k))
+            for k in node.keys
+        )
+    if isinstance(node, ast.DictComp):
+        return isinstance(node.key, ast.Constant) or _is_int_pair(node.key)
+    return False
+
+
+def _module_functions(module: ast.Module) -> dict[str, ast.FunctionDef]:
+    return {n.name: n for n in module.body if isinstance(n, ast.FunctionDef)}
+
+
+def _call_closure(
+    start: str, functions: dict[str, ast.FunctionDef]
+) -> list[ast.FunctionDef]:
+    """The transitive call closure of `start` over module-level functions.
+
+    A table can live in a HELPER rather than in the function under test, so
+    the guard has to follow the calls; otherwise delegating to
+    `return _fast(num_experts, signature_dim)` would answer from a table
+    while every rule scoped to the single function stayed silent.
+    """
+    seen = {start}
+    pending = [start]
+    while pending:
+        name = pending.pop()
+        fn = functions.get(name)
+        if fn is None:
+            continue
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                callee = node.func.id
+                if callee in functions and callee not in seen:
+                    seen.add(callee)
+                    pending.append(callee)
+    return [functions[name] for name in sorted(seen)]
 
 
 def test_canonical_voronoi_angle_has_no_constant_return_path() -> None:
@@ -135,59 +208,76 @@ def test_canonical_voronoi_angle_has_no_constant_return_path() -> None:
     `2026-09-01-fix-math-consistency-audit-2026-08-apply` design.md:
     "禁止性约束用 grep/source-inspect，算式用数值对账").
 
-    Two rules, both name-agnostic and value-agnostic:
+    Three rules, each anchored in the spec's own contract and each
+    independent of any table's NAME and of the values it carries:
 
-      G1 — `sphere.py` declares no module-level dict literal. A fast-path
-           table keyed by `(N_e, d_c)` is necessarily a dict, so forbidding
-           the container forbids the whole family, including a table
-           imported from another module (whose USE is caught by G2).
-      G2 — `canonical_voronoi_angle`'s executable body contains no
-           constant / conditional-constant return, no inline dict literal,
-           no subscript (any table or index read — this also catches
-           `float(_T[key])`, which hides the subscript inside a call), and
-           no `dict.get` / `dict.getitem` call.
+      R1 — `sphere.py` contains no container literal (dict, list, tuple) that
+           holds a 2-tuple of int constants. The `(N_e, d_c)` key shape IS
+           the spec's key shape, so this bans the table family without
+           banning containers in general (`_GL8` / `_GL16` are tuples of
+           2-tuples of FLOATS and are untouched). The scan is whole-FILE, so
+           a table defined inside a HELPER is caught exactly like a
+           module-level one.
+      R2 — `canonical_voronoi_angle` has exactly ONE return, and its value is
+           a plain call. The spec says the answer MUST come from the bisection
+           on the defining equation; structurally that means one return
+           whose value is the bisection's own result. A fast path needs a
+           second return, and a delegated table needs the returned value to
+           stop being that call.
+      R3 — no function in the transitive CALL CLOSURE of
+           `canonical_voronoi_angle` defines a dict whose keys are
+           compile-time constants. A lookup table is keyed by constants; a
+           memo cache is keyed by runtime values, so a memo cache is not
+           affected. Without R3 a helper could own the table and the function
+           could delegate to it — satisfying R1 and R2 while still answering
+           from a table.
 
     The body is parsed with `ast`, so the docstring (an `ast.Expr` holding a
-    string constant) is not executable code and cannot trip either rule.
+    string constant) is not executable code and cannot trip any rule.
     """
     src = Path(sphere.__file__).read_text(encoding="utf-8")
     module = ast.parse(src)
-    fn = next(
-        n
-        for n in ast.walk(module)
-        if isinstance(n, ast.FunctionDef) and n.name == "canonical_voronoi_angle"
-    )
+    functions = _module_functions(module)
+    fn = functions["canonical_voronoi_angle"]
     reasons: list[str] = []
 
-    # G1 — no module-level dict literal (a lookup table of any name).
-    for node in module.body:
-        value = (
-            node.value if isinstance(node, ast.AnnAssign) else getattr(node, "value", None)
-        )
-        if isinstance(value, ast.Dict):
-            reasons.append(f"L{node.lineno}: module-level dict literal (a hard-coded table)")
+    # R1 — no `(N_e, d_c)`-shaped container anywhere in the file.
+    for node in ast.walk(module):
+        if isinstance(node, (ast.Dict, ast.List, ast.Tuple, ast.Set)) and _holds_int_pair(node):
+            reasons.append(
+                f"L{node.lineno}: container literal holding an (N_e, d_c)-shaped "
+                f"2-tuple of ints (a hard-coded table)"
+            )
 
-    # G2 — no constant-return path inside the function's executable body.
-    # `fn.body` (not `ast.walk(fn)`) is the executable body: the parameter
-    # annotations and the return annotation are part of the SIGNATURE, and a
-    # subscripted annotation such as `dict[str, float]` is not a table read.
-    for stmt in fn.body:
-        for node in ast.walk(stmt):
-            if isinstance(node, ast.Return):
-                value = node.value
-                if value is None:
-                    reasons.append(f"L{node.lineno}: bare `return`")
-                elif isinstance(value, ast.Constant):
-                    reasons.append(f"L{node.lineno}: returns the constant {value.value!r}")
-                elif isinstance(value, ast.IfExp):
-                    reasons.append(f"L{node.lineno}: returns a conditional expression")
-            elif isinstance(node, ast.Dict):
-                reasons.append(f"L{node.lineno}: inline dict literal (an inline table)")
-            elif isinstance(node, ast.Subscript):
-                reasons.append(f"L{node.lineno}: subscript read (a table or index lookup)")
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                if node.func.attr in {"get", "getitem"}:
-                    reasons.append(f"L{node.lineno}: dict.{node.func.attr}() lookup")
+    # R2 — one return, and it is the bisection's own call.
+    returns = [n for n in ast.walk(fn) if isinstance(n, ast.Return)]
+    if len(returns) != 1:
+        reasons.append(
+            f"canonical_voronoi_angle has {len(returns)} return(s); a fast path "
+            f"needs a second one (the answer must be the bisection's own result)"
+        )
+    for ret in returns:
+        value = ret.value
+        if value is None:
+            reasons.append(f"L{ret.lineno}: bare `return`")
+        elif not isinstance(value, ast.Call):
+            reasons.append(
+                f"L{ret.lineno}: returns {type(value).__name__}, not the bisection call"
+            )
+        elif not isinstance(value.func, ast.Name):
+            reasons.append(
+                f"L{ret.lineno}: returns a method call, not the bisection's own call"
+            )
+
+    # R3 — no constant-keyed table in the call closure.
+    for closure_fn in _call_closure("canonical_voronoi_angle", functions):
+        for node in ast.walk(closure_fn):
+            if _has_constant_keys(node):
+                lineno = getattr(node, "lineno", 0)
+                reasons.append(
+                    f"L{lineno}: {closure_fn.name}() defines a dict with "
+                    f"constant keys (a hard-coded lookup table)"
+                )
 
     assert not reasons, (
         "canonical_voronoi_angle must have no hard-coded fast path — every "
@@ -366,38 +456,75 @@ def test_canonical_voronoi_angle_not_arctan_shortcut() -> None:
     # bisection was bypassed, whatever the value happens to be.
     #
     # The check is scoped to the AST body, not to the raw source text: a
-    # substring scan of `inspect.getsource` also sees the docstring, so prose
+    # substring scan of the source also sees the docstring, so prose
     # mentioning `sqrt` reported a false positive (this repository's own
     # docstring had to write `2^(-53/2)` to dodge it), while a syntactically
     # different spelling of the same substitution — `d_c ** 0.5` for the
     # square root — slipped through. AST scope fixes both: the docstring is
     # an `ast.Expr` holding a string, not executable code, and the `**`
     # spelling is an `ast.BinOp` with an `ast.Pow` operator.
+    #
+    # The identifier scope is the FUNCTION BODY, but the import/alias forms
+    # need MODULE scope too: an alias can be created outside the function
+    # (`from math import atan as _atan`, or `_inv = math.atan` at module
+    # level) and then be called inside it, where the body scan sees only the
+    # local name. `asin` and `sqrt` are legitimate elsewhere in this module
+    # (`_betainc_regularized` uses `math.asin` / `math.sqrt`), so the
+    # module-wide rules use the inverse-trigonometric family only — which
+    # this module never uses.
+    src = Path(sphere.__file__).read_text(encoding="utf-8")
+    module = ast.parse(src)
     fn = next(
         n
-        for n in ast.walk(
-            ast.parse(textwrap.dedent(inspect.getsource(sphere.canonical_voronoi_angle)))
-        )
-        if isinstance(n, ast.FunctionDef)
+        for n in ast.walk(module)
+        if isinstance(n, ast.FunctionDef) and n.name == "canonical_voronoi_angle"
     )
+    forbidden_call = {"atan", "atan2", "arctan", "acos", "asin", "acosh", "sqrt"}
+    forbidden_module = {"atan", "atan2", "arctan", "acos", "acosh"}
     banned: list[str] = []
+
+    def _ident(node: ast.AST) -> str:
+        if isinstance(node, ast.Attribute):
+            return node.attr
+        if isinstance(node, ast.Name):
+            return node.id
+        return ""
+
     for stmt in fn.body:
         for node in ast.walk(stmt):
             if isinstance(node, ast.Call):
-                func = node.func
-                name = (
-                    func.attr
-                    if isinstance(func, ast.Attribute)
-                    else getattr(func, "id", "")
-                )
-                if name in {"atan", "atan2", "arctan", "acos", "asin", "acosh", "sqrt"}:
+                name = _ident(node.func)
+                if name in forbidden_call:
                     banned.append(f"L{node.lineno}: {name}()")
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                # an alias: `_inv = math.atan`
+                value = node.value
+                if isinstance(value, (ast.Attribute, ast.Name)) and _ident(value) in forbidden_call:
+                    banned.append(f"L{node.lineno}: alias of {_ident(value)}")
+            elif isinstance(node, ast.ImportFrom) and node.module == "math":
+                for alias in node.names:
+                    if alias.name in forbidden_call:
+                        banned.append(f"L{node.lineno}: `from math import {alias.name}`")
             elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
                 banned.append(f"L{node.lineno}: power operation (`**`)")
+
+    for stmt in module.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.ImportFrom) and node.module == "math":
+                for alias in node.names:
+                    if alias.name in forbidden_module:
+                        banned.append(f"L{node.lineno}: `from math import {alias.name}`")
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                value = node.value
+                if isinstance(value, ast.Attribute) and value.attr in forbidden_module:
+                    banned.append(f"L{node.lineno}: module-level alias of math.{value.attr}")
+
     assert not banned, (
         f"canonical_voronoi_angle must solve by bisection on the defining "
         f"equation; found inverse-trig/radical construct(s) {banned} in its "
-        f"executable body"
+        f"executable body or in a module-level alias"
     )
 
 
@@ -864,21 +991,22 @@ def test_voronoi_angle_precondition_is_area_below_half() -> None:
             )
 
     # (3) The stated precondition actually holds for the equal-area witnesses.
-    # Margin is 0.5/A = N_e/2, so the tightest case here is N_e=8 at 4.0x.
+    # Margin is 0.5/area_fraction = N_e/2, so the tightest case here is N_e=8 at 4.0x.
     d_c = 16
     for N_e in (8, 16, 32):
         canonical = sphere.canonical_voronoi_angle(N_e, d_c)
-        A = sphere._cap_area(canonical, d_c)
-        assert A == pytest.approx(1.0 / N_e, abs=1e-12), (
-            f"actual_A={A} for N_e={N_e}; by definition canonical is the "
-            f"cap whose area fraction is 1/N_e"
+        area_fraction = sphere._cap_area(canonical, d_c)
+        assert area_fraction == pytest.approx(1.0 / N_e, abs=1e-12), (
+            f"actual_A={area_fraction} for N_e={N_e}; by definition canonical is "
+            f"the cap whose area fraction is 1/N_e"
         )
-        assert A < 0.5, (
-            f"actual_A={A} for N_e={N_e}; the Jensen precondition is A < 0.5"
+        assert area_fraction < 0.5, (
+            f"actual_A={area_fraction} for N_e={N_e}; the Jensen precondition "
+            f"is A < 0.5"
         )
-        assert 0.5 / A == pytest.approx(N_e / 2.0, rel=1e-9), (
-            f"actual_margin={0.5 / A} for N_e={N_e}; the margin to the "
-            f"hemisphere ceiling is exactly N_e/2 at the equal-area ideal"
+        assert 0.5 / area_fraction == pytest.approx(N_e / 2.0, rel=1e-9), (
+            f"actual_margin={0.5 / area_fraction} for N_e={N_e}; the margin to "
+            f"the hemisphere ceiling is exactly N_e/2 at the equal-area ideal"
         )
 
 
@@ -1221,7 +1349,7 @@ def test_sphere_norm_clipped_to_one_in_z_norm() -> None:
         z[0, 0] = z_norm
         out = sphere.spherical_l2_normalize(z, eps=eps)
         out_norms.append(out.norm().item())
-    for actual, target in zip(out_norms, expected_out_norms):
+    for actual, target in zip(out_norms, expected_out_norms, strict=True):
         assert actual == pytest.approx(target, abs=1e-6), (
             f"max(‖z‖, ε) formula: ‖out‖₂ = {actual}, expected {target}"
         )

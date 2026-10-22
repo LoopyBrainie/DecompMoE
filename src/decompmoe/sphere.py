@@ -56,7 +56,10 @@ def spherical_l2_normalize(z: Tensor, eps: float = 1e-6) -> Tensor:
     output norm is `≤ 1` and monotone non-decreasing in input norm
     (for `‖z‖₂ ≥ ε`). Safe at `z = 0`: returns the zero vector (finite).
 
-    Default eps = 1e-6 matches ticket A3-1.
+    Default eps = 1e-6 per `decompmoe-skeleton` req-19 ("The default `eps`
+    SHALL equal `1e-6`"). Ticket A3-1 states the superseded formula
+    `z/(‖z‖+ε)` and fixes no numeric ε, so it is not the source of this
+    default.
     """
     norm = torch.linalg.norm(z, dim=-1, keepdim=True)
     return z / torch.clamp(norm, min=eps)
