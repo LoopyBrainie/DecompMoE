@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-10-20
+goal: >-
+  补上三条 spec 已规范要求、但无执行守卫的断言 ——
+  req-6 的「NOT via a hard-coded table」（含 arctan 守卫的源码检查改 AST 作用域）、
+  req-21 的 MVPConfig 精确字段集、
+  req-19 的 spherical_l2_normalize eps 默认值
+skip_specs: true
