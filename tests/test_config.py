@@ -36,6 +36,39 @@ def test_mvp_locked_constants() -> None:
     assert cfg.d_k == 128
 
 
+def test_mvp_field_set_is_exactly_the_geometric_constants_plus_beta_initial() -> None:
+    """`MVPConfig` carries exactly the geometric constants plus `beta_initial`.
+
+    Spec: decompmoe-skeleton Req 21 "Frozen MVP Hyperparameter Set — D1
+    Geometric-Only Fields", Scenario "MVPConfig field set is exactly the
+    geometric constants plus β_initial": the field-name set must equal
+    exactly the 11 names below, and "`β_min` and `β_max` are NOT MVPConfig
+    fields" — they live as `Final[float]` in `decompmoe/beta.py`.
+
+    The Scenario prescribes the enumeration form, so this test uses it:
+    `[f.name for f in dataclasses.fields(MVPConfig)]`. The previous guard
+    was a single-name blacklist, which is weaker in two ways: it admitted
+    every OTHER field (adding the spec-forbidden `beta_max` kept the whole
+    suite green), and being a substring test over the field-name mapping it
+    did not even reject the field name `centroids` that it was written to
+    exclude. Exact set equality subsumes both.
+    """
+    names = {f.name for f in dataclasses.fields(config.MVPConfig)}
+    assert names == {
+        "d_model",
+        "N_e",
+        "k",
+        "d_ffn",
+        "L",
+        "d_ffn_dense",
+        "d_c",
+        "H_kv",
+        "d_k",
+        "beta_initial",
+        "vocab_size",
+    }, f"actual={sorted(names)}"
+
+
 def test_mvp_is_frozen() -> None:
     """Mutating any field of MVPConfig must raise FrozenInstanceError."""
     cfg = config.MVPConfig()

@@ -5,8 +5,12 @@ ST-03 / Req 5 (Steps 2 + 4), Req 11 (Voronoi self-consistency at β = 16).
 
 from __future__ import annotations
 
+import ast
 import inspect
 import math
+import re
+import textwrap
+from pathlib import Path
 
 import pytest
 import torch
@@ -45,9 +49,36 @@ def test_double_normalize_idempotent() -> None:
     assert torch.allclose(once, twice, atol=1e-6, rtol=0.0)
 
 
+def test_spherical_l2_normalize_default_eps_is_1e_6() -> None:
+    """`spherical_l2_normalize`'s default `eps` is 1e-6, per spec req-19.
+
+    Spec: decompmoe-skeleton Req 19 "Spherical L2 Normalization — max(…z…, ε)
+    Formula": "The default `eps` SHALL equal `1e-6`."
+
+    The sibling `extract_C` default is pinned the same way at
+    `tests/test_extraction.py::test_extract_c_signature` — the guard was
+    missing here while present there, so moving the default from `1e-6` to
+    `1e-5` left the whole suite green. `abs=1e-12` is the zero-tolerance pin
+    for a closed-form float claim (governance req-gov-1 obligation 2) and
+    matches the sibling assertion exactly.
+    """
+    sig = inspect.signature(sphere.spherical_l2_normalize)
+    assert sig.parameters["eps"].default == pytest.approx(1e-6, abs=1e-12), (
+        f"spherical_l2_normalize(eps=...) default MUST be 1e-6 per "
+        f"`decompmoe-skeleton Req 19 Spherical L2 Normalization Formula "
+        f"(#req-19)`; actual={sig.parameters['eps'].default!r}"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Voronoi self-consistency (Req 11: θ_Voronoi > θ_{1/e} ≈ 20.36°)
 # ---------------------------------------------------------------------------
+
+
+#: The four MVP values the deleted hard-coded table carried. `decompmoe-skeleton`
+#: req-6's Scenario "no hard-coded table values" prescribes grepping exactly
+#: these, so the guard greps exactly these.
+_MVP_TABLE_VALUES = ("0.9076", "0.4494", "0.380", "0.0971")
 
 
 def test_no_hardcoded_table_values() -> None:
@@ -55,12 +86,113 @@ def test_no_hardcoded_table_values() -> None:
 
     Spec: skeleton "Voronoi Self-Consistency Threshold", Scenario
     "no hard-coded table values" — every input must bisect.
-    """
-    from pathlib import Path
 
+    The Scenario's prescribed check greps the four MVP **values**
+    (`0.9076` / `0.4494` / `0.380` / `0.0971`); this test implements that
+    form. The match is **value-level**: the literal must not be a substring
+    of a longer number. The Scenario names *the MVP values*, so `0.38012` —
+    a different number — is not a hit; a bare substring grep would report
+    it as one, and that false positive is a defect in the guard rather than
+    in the code.
+
+    This check alone does NOT enforce the Scenario's stated intent ("no
+    fast-path table — every input must bisect"): a table carrying the
+    CORRECT values passes it, as does a table under any other name. The
+    intent is enforced separately by
+    `test_canonical_voronoi_angle_has_no_constant_return_path`.
+    """
     src = Path(sphere.__file__).read_text(encoding="utf-8")
+    for literal in _MVP_TABLE_VALUES:
+        hit = re.search(rf"(?<![\d.]){re.escape(literal)}(?![\d])", src)
+        assert hit is None, (
+            f"sphere.py must not contain the hard-coded MVP value {literal} "
+            f"(no fast-path table — every input must bisect); "
+            f"actual={hit.group(0) if hit else None!r} at offset "
+            f"{hit.start() if hit else -1}"
+        )
+    # Historical tripwire on the deleted table's IDENTIFIER: the value grep
+    # above cannot cover a table renamed to something else.
     assert "_VORONOI_MVP_TABLE" not in src, (
         "sphere.py must not contain _VORONOI_MVP_TABLE (all inputs must bisect)"
+    )
+
+
+def test_canonical_voronoi_angle_has_no_constant_return_path() -> None:
+    """`canonical_voronoi_angle` has no hard-coded fast path: every input bisects.
+
+    Spec: skeleton "Voronoi Self-Consistency Threshold" body — "The
+    implementation MUST compute this value via bisection on the equation …
+    NOT via a hard-coded table" — and the Scenario "no hard-coded table
+    values" intent "no fast-path table — every input must bisect".
+
+    The Scenario's prescribed grep (four MVP values) cannot enforce that
+    intent: a table carrying the CORRECT values satisfies it, as does a
+    table under any other name, and a correct table is behaviourally
+    INDISTINGUISHABLE from bisection — it meets the residual bound and the
+    6dp literals alike. The prohibition is therefore enforced
+    STRUCTURALLY, per this repository's own policy that prohibitive
+    constraints are checked by source inspection (archived change
+    `2026-09-01-fix-math-consistency-audit-2026-08-apply` design.md:
+    "禁止性约束用 grep/source-inspect，算式用数值对账").
+
+    Two rules, both name-agnostic and value-agnostic:
+
+      G1 — `sphere.py` declares no module-level dict literal. A fast-path
+           table keyed by `(N_e, d_c)` is necessarily a dict, so forbidding
+           the container forbids the whole family, including a table
+           imported from another module (whose USE is caught by G2).
+      G2 — `canonical_voronoi_angle`'s executable body contains no
+           constant / conditional-constant return, no inline dict literal,
+           no subscript (any table or index read — this also catches
+           `float(_T[key])`, which hides the subscript inside a call), and
+           no `dict.get` / `dict.getitem` call.
+
+    The body is parsed with `ast`, so the docstring (an `ast.Expr` holding a
+    string constant) is not executable code and cannot trip either rule.
+    """
+    src = Path(sphere.__file__).read_text(encoding="utf-8")
+    module = ast.parse(src)
+    fn = next(
+        n
+        for n in ast.walk(module)
+        if isinstance(n, ast.FunctionDef) and n.name == "canonical_voronoi_angle"
+    )
+    reasons: list[str] = []
+
+    # G1 — no module-level dict literal (a lookup table of any name).
+    for node in module.body:
+        value = (
+            node.value if isinstance(node, ast.AnnAssign) else getattr(node, "value", None)
+        )
+        if isinstance(value, ast.Dict):
+            reasons.append(f"L{node.lineno}: module-level dict literal (a hard-coded table)")
+
+    # G2 — no constant-return path inside the function's executable body.
+    # `fn.body` (not `ast.walk(fn)`) is the executable body: the parameter
+    # annotations and the return annotation are part of the SIGNATURE, and a
+    # subscripted annotation such as `dict[str, float]` is not a table read.
+    for stmt in fn.body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Return):
+                value = node.value
+                if value is None:
+                    reasons.append(f"L{node.lineno}: bare `return`")
+                elif isinstance(value, ast.Constant):
+                    reasons.append(f"L{node.lineno}: returns the constant {value.value!r}")
+                elif isinstance(value, ast.IfExp):
+                    reasons.append(f"L{node.lineno}: returns a conditional expression")
+            elif isinstance(node, ast.Dict):
+                reasons.append(f"L{node.lineno}: inline dict literal (an inline table)")
+            elif isinstance(node, ast.Subscript):
+                reasons.append(f"L{node.lineno}: subscript read (a table or index lookup)")
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                if node.func.attr in {"get", "getitem"}:
+                    reasons.append(f"L{node.lineno}: dict.{node.func.attr}() lookup")
+
+    assert not reasons, (
+        "canonical_voronoi_angle must have no hard-coded fast path — every "
+        "input must bisect on the defining equation; "
+        f"actual={reasons} (source: {sphere.__file__})"
     )
 
 
@@ -230,13 +362,42 @@ def test_canonical_voronoi_angle_not_arctan_shortcut() -> None:
 
     # --- 3b. the implementation itself must not contain the shortcut ---------
     # `canonical_voronoi_angle` solves by bisection on the defining equation;
-    # an inverse-trigonometric call anywhere in its body means the bisection
-    # was bypassed, whatever the value happens to be.
-    source = inspect.getsource(sphere.canonical_voronoi_angle)
-    banned = [tok for tok in ("atan", "arctan", "acos", "asin", "sqrt") if tok in source]
+    # an inverse-trigonometric call anywhere in its EXECUTABLE body means the
+    # bisection was bypassed, whatever the value happens to be.
+    #
+    # The check is scoped to the AST body, not to the raw source text: a
+    # substring scan of `inspect.getsource` also sees the docstring, so prose
+    # mentioning `sqrt` reported a false positive (this repository's own
+    # docstring had to write `2^(-53/2)` to dodge it), while a syntactically
+    # different spelling of the same substitution — `d_c ** 0.5` for the
+    # square root — slipped through. AST scope fixes both: the docstring is
+    # an `ast.Expr` holding a string, not executable code, and the `**`
+    # spelling is an `ast.BinOp` with an `ast.Pow` operator.
+    fn = next(
+        n
+        for n in ast.walk(
+            ast.parse(textwrap.dedent(inspect.getsource(sphere.canonical_voronoi_angle)))
+        )
+        if isinstance(n, ast.FunctionDef)
+    )
+    banned: list[str] = []
+    for stmt in fn.body:
+        for node in ast.walk(stmt):
+            if isinstance(node, ast.Call):
+                func = node.func
+                name = (
+                    func.attr
+                    if isinstance(func, ast.Attribute)
+                    else getattr(func, "id", "")
+                )
+                if name in {"atan", "atan2", "arctan", "acos", "asin", "acosh", "sqrt"}:
+                    banned.append(f"L{node.lineno}: {name}()")
+            elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+                banned.append(f"L{node.lineno}: power operation (`**`)")
     assert not banned, (
         f"canonical_voronoi_angle must solve by bisection on the defining "
-        f"equation; found inverse-trig/radical token(s) {banned} in its source"
+        f"equation; found inverse-trig/radical construct(s) {banned} in its "
+        f"executable body"
     )
 
 
