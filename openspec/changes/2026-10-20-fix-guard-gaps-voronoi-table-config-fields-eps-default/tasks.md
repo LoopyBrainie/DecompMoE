@@ -133,13 +133,17 @@
       （`git diff --stat -- openspec/specs src` 输出为空）。
       **实测**：`git diff --stat -- openspec/specs src` → 空。
 
-## 5. 归档
+## Workflow follow-up
 
-- [ ] 5.1 `openspec archive 2026-10-20-fix-guard-gaps-voronoi-table-config-fields-eps-default --yes`
-      ——
-      **verify**：终端 `archived as '2026-10-20-fix-guard-gaps-voronoi-table-config-fields-eps-default'`；
-      `openspec list` 不再列出该 change。
-- [ ] 5.2 归档后复跑门禁 ——
-      **verify**：`uv run python scripts/run_gates.py` → exit 0。本 change **零
-      delta**，故**无 anchor 吞并风险**（req-gov-10 的写账本→归档→比对→手术式
-      补回流程不适用）；但归档会移动目录，故仍须复跑确认绿。
+- **归档**：`openspec archive 2026-10-20-fix-guard-gaps-voronoi-table-config-fields-eps-default --yes`。
+  终端应输出 `archived as '2026-10-20-fix-guard-gaps-voronoi-table-config-fields-eps-default'`，
+  且 `openspec list` 不再列出该 change。
+- **归档后复跑门禁**：`uv run python scripts/run_gates.py` → exit 0。本 change
+  **零 delta**，故**无 anchor 吞并风险**（req-gov-10 的「写账本 → 归档 → 比对 →
+  手术式补回」流程不适用）；但归档会移动目录，故仍须复跑确认绿。
+- **归档走 sync 路径**（默认）：本 change 无 `specs/` delta，sync 对主 spec 无
+  写入；若误选 “Archive without syncing”，主 spec 同样不变——零 delta 下
+  两种路径对 spec 的效果相同。
+- **与并发归档的相互作用**：`2026-10-19-fix-ne2-plateau-attribution` 独立且已完成
+  （24/24），本 change 无 req-6 delta，与它**无顺序依赖**；若它被并发归档，只需
+  在工作树落定后重跑门禁。
