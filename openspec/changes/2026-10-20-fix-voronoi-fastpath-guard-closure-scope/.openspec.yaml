@@ -1,0 +1,8 @@
+schema: spec-driven
+created: 2026-10-20
+goal: >-
+  关闭对抗评审指出的守卫漏洞 —— req-6 快路径禁令的守卫必须跨 helper 生效（closure 作用域）、
+  四值 grep 必须照 Scenario 的字面形式实现（裸子串）、
+  arctan 守卫必须堵住别名（import / 赋值）；
+  并修正 src 中一处失效的 provenance 声明与 spec 中一处失效的数值标签
+skip_specs: true
