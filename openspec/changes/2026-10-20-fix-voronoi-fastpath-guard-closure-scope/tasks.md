@@ -149,8 +149,20 @@
 
 ## 5. Workflow follow-up
 
-- [ ] 5.1 评审通过后归档本 change（`/opsx:archive`）；归档前置门禁即 3.2 的命令。
-      **不设 checkbox**：归档副本不可回改，留未完成项等于永久留下假账。
-- [ ] 5.2 `2026-10-19-fix-ne2-plateau-attribution` 归档时，其 req-6 delta 会把
-      *the deleted table's refuted values* 写入活 spec（4.1 的收口）。
-      **不设 checkbox**：同上，归档动作由归档流程本身承担。
+- **归档**：`openspec archive 2026-10-20-fix-voronoi-fastpath-guard-closure-scope --yes`。
+  终端应输出
+  `archived as '2026-10-20-fix-voronoi-fastpath-guard-closure-scope'`，
+  且 `openspec list` 不再列出该 change。
+- **归档后复跑门禁**：`uv run python scripts/run_gates.py` → exit 0。本 change
+  **零 delta**，故**无 anchor 吞并风险**（req-gov-10 的「写账本 → 归档 → 比对 →
+  手术式补回」流程不适用）；但归档会移动目录，故仍须复跑确认绿。
+- **归档走 sync 路径**（默认）：本 change 无 `specs/` delta，sync 对主 spec 无
+  写入；若误选 “Archive without syncing”，主 spec 同样不变——零 delta 下两种
+  路径对 spec 的效果相同。
+- **与 ne2 归档的相互作用**：本 change 无 req-6 delta，与
+  `2026-10-19-fix-ne2-plateau-attribution` **无顺序依赖**；但本 change 改了它
+  的 req-6 delta 的**一行措辞**（§3.5），故若该 change 在归档前被再次改动，
+  该行需复核：
+  `grep -n "refuted values" openspec/changes/2026-10-19-fix-ne2-plateau-attribution/specs/decompmoe-skeleton/spec.md`。
+- **收口 4.1**：`2026-10-19-fix-ne2-plateau-attribution` 归档时，其 req-6 delta 会把
+  *the deleted table's refuted values* 写入活 spec。
