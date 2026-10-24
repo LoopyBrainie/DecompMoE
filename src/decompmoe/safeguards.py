@@ -203,7 +203,7 @@ def resurrect_expert(
     j_star: int,
     β_per_expert: Tensor,
     c_centroids: Tensor,
-    cfg: "MVPConfig",
+    cfg: MVPConfig,
     *,
     eps_std: float = 0.05,
 ) -> tuple[Tensor, Tensor]:

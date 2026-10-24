@@ -446,13 +446,11 @@ def _assert_quoted_as(value: str, measured: float, sig: int) -> None:
     ROUNDED to the quoted precision is exact instead, and it is the form
     governance req-gov-1's "对账方式依数值类型二分" asks for.
     """
-    quoted = float(value)
     expected = float(f"{measured:.{sig}g}")
     assert V.matches_at_printed_precision(measured, value, sig), (
         f"quoted {value!r} is not the measured value {measured!r} rounded to "
         f"{sig} significant figures (which is {expected!r})"
     )
-    assert quoted == expected
 
 
 def test_effective_req6_numbers_match_the_implementation() -> None:
@@ -806,13 +804,17 @@ _LITERAL_CLASSIFICATION: dict[str, tuple[str, str]] = {
     # -- recorded numbers of the retired implementation -------------------
     "0.077": (
         _EXEMPT,
-        "the Monte-Carlo largest cell area of a centroid set the docstring "
-        "does not name, so it cannot be regenerated",
+        (
+            "the Monte-Carlo largest cell area of a centroid set the docstring "
+            "does not name, so it cannot be regenerated"
+        ),
     ),
     "1.8e6": (
         _EXEMPT,
-        "the retired analysis' scan size; the peak it found IS measured, "
-        "from the closed form that describes it",
+        (
+            "the retired analysis' scan size; the peak it found IS measured, "
+            "from the closed form that describes it"
+        ),
     ),
     "6.633": (
         _EXEMPT,

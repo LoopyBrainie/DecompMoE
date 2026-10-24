@@ -665,7 +665,7 @@ def check_angle_deviation_table() -> None:
         r"in \*\*radians\*\* \(exact root taken at 50 decimal\s+digits\) is\s*"
         r"(.*?)\s*These are NOT the `G` residuals",
         doc,
-        re.S,
+        re.DOTALL,
     )
     if not block:
         _failures.append("claim 11: angle-deviation table not found")
