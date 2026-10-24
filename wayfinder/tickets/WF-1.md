@@ -55,7 +55,7 @@
 - β ∈ [0.1, 32] ✓（Spec: Isotropic Squared-Chord Distance Requirement）
 - C 提取 ≈ 65.5 K FLOPs/token at `H_kv=8, d_k=128, d_c=16` ✓（Stateless Per-Frame C Recomputation）
 - W_proj ≈ 64 KB BF16 100% L2-resident ✓（Hardware And Kernel Friendliness）
-- 激活 ≈ 4 KB 100% SRAM/RF-resident ✓
+- 激活 ≈ 4 KB 100% SRAM/RF-resident ✓ *(historical, 该 ✓ 撤回——激活张量四项 `z` / `ẑ` / `z̄` / `C` 在 MVP 下合计 `1_600 B`，不构成 4 KB；4 KB 仅指 per-head K/V workspace `H_kv·d_k·4 B = 4_096 B`; superseded by spec req-18 Hardware And Kernel Friendliness (#req-18); 见 change 2026-10-02-audit-a2-errata-and-spec-math-fixes design.md D4 勘误表 row E12)*
 - 0 bytes HBM delta ✓
 - Phase ratios 1/5/20/30/44% ✓（Five-Phase Time-Driven Schedule）
 - Phase boundaries 1 K / 6 K / 26 K / 56 K / 100 K ✓
