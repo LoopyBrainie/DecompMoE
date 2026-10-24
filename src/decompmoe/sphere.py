@@ -158,7 +158,7 @@ def _betainc_regularized(x: float, a: float, b: float) -> float:
     the float64 noise floor everywhere: at the MVP point (`a = 7.5`, `b = 1/2`,
     `x = 0.8503215893859075`) it is `3.04e-16` (relative `2.43e-15`), and
 
-        θ = 60.0°      x = 0.7499999999999999   abs 1.22e-17   rel 2.97e-16
+        θ = 60.0°      x = 0.7499999999999999   abs 1.09e-16   rel 2.67e-15
         θ = 82.6036°   x = 0.9834277406156522   abs 3.58e-16   rel 5.75e-16
         θ = 89.999°    x = 0.9999999996953826   abs 5.45e-16   rel 5.45e-16
         θ = 89.99999°  x = 0.9999999999999696   abs 5.98e-16   rel 5.98e-16
@@ -187,9 +187,9 @@ def _betainc_regularized(x: float, a: float, b: float) -> float:
     revision of `tests/test_sphere.py` asserted a sign change in the
     central-differenced `G''` at `81.3148° / 82.6036° / 83.7313°`, and the
     pre-fix helper did reproduce sign changes there. Recomputing that stencil
-    from THIS helper now matches the true `G''` to 8 significant digits and
+    from THIS helper now matches the true `G''` to 7 significant digits and
     shows no sign change (at `82.6036°`, `d_c = 16`: stencil `2.4567876` at
-    `h = 1e-4`, true `2.4567878`, agreeing to `6.8e-8` relative) — the sign
+    `h = 1e-4`, true `2.4567878`, agreeing to `7.2e-8` relative) — the sign
     changes were the error curve, not `G`. `G`'s only
     inflection on `(0, π)` is at exactly `pi/2`, since
     `G''(θ) = (d_c−2)·sin^{d_c−3}θ·cosθ / B((d_c−1)/2, ½)` and `sinθ > 0`
@@ -358,7 +358,7 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
         d_c=8  3.74e-14   d_c=16 3.54e-14   d_c=32 6.10e-16
 
     These are NOT the `G` residuals at the returned `θ` — those are smaller by
-    a factor of 1.5–3.9 (e.g. `1.73e-14` vs `3.54e-14` at `d_c=16`), because
+    a factor of 1.4–3.9 (e.g. `1.73e-14` vs `3.54e-14` at `d_c=16`), because
     `d(ln G)/dθ` is O(1) near the root. Both quantities are below the spec's
     `< 1e-9` claim for EVERY `signature_dim >= 2` measured here, not merely at
     the frozen MVP `d_c = 16`. The pre-fix values for the same six points ran
@@ -369,7 +369,7 @@ def canonical_voronoi_angle(num_experts: int, signature_dim: int) -> float:
 
     The body delegates to `_cap_radius(1 / N_e, d_c)`, which solves the same
     root: `1/N_e ≤ 0.5` places it in the small-cap branch. Its impl-internal
-    residual is `1.74e-14` at `(16, 16)`, `6.45e-15` at `(32, 16)` and
+    residual is `1.74e-14` at `(16, 16)`, `6.47e-15` at `(32, 16)` and
     `2.67e-15` at `(64, 16)`. (This paragraph used to claim `0.00e+00` at
     those three points; the quadrature beneath them has since changed, and
     the figures above are the measured ones.)
@@ -514,7 +514,7 @@ def voronoi_angle(centroids: Tensor) -> float:
     stands, but for the truncation reason below rather than for artefacts.
     Nor is it escapable by shrinking the step: the
     stencil error is dominated by `_QUAD_RTOL`, not by truncation, so `h = 1e-4`
-    is already the optimum at `82.6036°` (`rel = 6.8e-8`) and every smaller `h`
+    is already the optimum at `82.6036°` (`rel = 7.2e-8`) and every smaller `h`
     makes it WORSE (`h = 1e-5` → `2.6e-6`). Track the closed form at ONE width
     if you must check a stencil, never curvature across widths. Use
     `test_voronoi_angle_precondition_is_area_below_half`, which reads the

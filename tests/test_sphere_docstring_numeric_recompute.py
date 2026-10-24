@@ -1,10 +1,27 @@
-"""Recompute every float64-closed number quoted in `decompmoe.sphere`'s docstrings.
+"""Recompute the float64-closed numbers quoted in `decompmoe.sphere`'s docstrings.
 
 The sphere docstrings carry a measured error table, a ULP-neighbour
-attribution, a named plateau width, and a two-frame residual split. Each is a
-quantitative claim that a reader cannot check by eye, and prose carries no
-executable guard, so this module re-derives them from the live source and
-fails if a literal drifts away from what the code actually does.
+attribution, a named plateau width, a two-frame residual split, and a long
+tail of prose figures. Each is a quantitative claim that a reader cannot
+check by eye, and prose carries no executable guard, so this module
+re-derives them from the live source and fails if a literal drifts away from
+what the code actually does.
+
+Except for the figures listed as EXEMPT below (the recorded numbers of the
+retired implementation, which cannot be recomputed), every quoted number is
+accounted for: either by a guard here, or by the closure scan at the end of
+this file, which requires every decimal literal in the docstrings' prose to
+be classified.
+
+The MEASUREMENT and the CRITERION live in `scripts/recompute_docstring_
+numbers.py` and are consumed from there, not re-implemented here. The
+criterion is an IDENTITY at the printed literal's own precision: a figure
+quoted at N significant digits carries a rounding error of ~0.5 * 10^-N
+relative, which is the same magnitude as a change in its own last digit, so
+a tolerance band wide enough to admit the rounding also admits the typo.
+(That is not a stylistic preference: `pytest.approx`'s DEFAULT `abs=1e-12`
+is four orders of magnitude wider than the quantities involved, and it let a
+figure that was wrong by a factor of nine pass unnoticed.)
 
 Two frames must not be confused here. `d = I_x(a, b)` has sensitivity
 ~1/(2*sqrt(1-x)) near `x = 1`, so the exact binary value of a float argument
@@ -17,9 +34,11 @@ Using `repr(x)` manufactures a phantom error.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import inspect
 import math
 import re
+import sys
 from pathlib import Path
 
 import mpmath
@@ -40,6 +59,24 @@ PENDING_DELTA = (
     / "spec.md"
 )
 LIVE_SPEC = ROOT / "openspec" / "specs" / "decompmoe-skeleton" / "spec.md"
+
+# --- the script under test -------------------------------------------------
+#
+# `scripts/recompute_docstring_numbers.py` owns the PARSING, the MEASUREMENT
+# and the CRITERION for the figures it checks; this module asserts on them.
+# Loaded via importlib rather than the import system, because `scripts/` is
+# not on the pyproject-managed pythonpath (mirrors
+# `tests/test_sphere_residual_ratio_protocol.py`).
+_SCRIPT_PATH = ROOT / "scripts" / "recompute_docstring_numbers.py"
+_spec = importlib.util.spec_from_file_location(
+    "_recompute_docstring_numbers_under_test", _SCRIPT_PATH
+)
+assert _spec is not None and _spec.loader is not None, "Could not load script spec"
+V = importlib.util.module_from_spec(_spec)
+# The module MUST be registered in `sys.modules` before it is executed.
+sys.modules[_spec.name] = V
+_spec.loader.exec_module(V)
+del _spec
 
 ULP53 = 2.0**-53
 PLATEAU_HALF_WIDTH = math.sqrt(ULP53)
@@ -141,13 +178,26 @@ def test_table_last_row_is_the_one_ulp_neighbour() -> None:
 def test_table_abs_rel_columns_match_high_precision_reference(
     x: float, claimed_abs: str, claimed_rel: str
 ) -> None:
-    """`abs`/`rel` are errors against mpmath at the SAME float argument."""
-    impl = sphere._betainc_regularized(x, 7.5, 0.5)
-    exact = mpmath.betainc(mpmath.mpf("7.5"), mpmath.mpf("0.5"), 0, mpmath.mpf(x), regularized=True)
-    measured_abs = float(abs(mpmath.mpf(impl) - exact))
-    measured_rel = float(abs(mpmath.mpf(impl) - exact) / exact)
-    assert measured_abs == pytest.approx(float(claimed_abs), rel=5e-3)
-    assert measured_rel == pytest.approx(float(claimed_rel), rel=5e-3)
+    """`abs`/`rel` are errors against mpmath at the SAME float argument.
+
+    The comparison is an IDENTITY at the printed literal's own precision,
+    not a tolerance band. The quantity lives at ~1e-16, and
+    `pytest.approx`'s default `abs=1e-12` swallows every difference at that
+    scale -- which is how a figure that was wrong by a factor of nine
+    (`abs 1.22e-17` where the truth is `1.09e-16`) sat here passing for
+    years. The band has to be narrower than the claim or it is not a guard.
+    """
+    measured_abs, measured_rel = V.error_columns_at(x, 7.5, 0.5)
+    assert V.matches_at_printed_precision(measured_abs, claimed_abs), (
+        f"the docstring's abs={claimed_abs!r} is not the measured "
+        f"{measured_abs!r} at its own precision; measured against mpmath at "
+        f"mpf(x) with x={x!r}"
+    )
+    assert V.matches_at_printed_precision(measured_rel, claimed_rel), (
+        f"the docstring's rel={claimed_rel!r} is not the measured "
+        f"{measured_rel!r} at its own precision; measured against mpmath at "
+        f"mpf(x) with x={x!r}"
+    )
 
 
 # --- the ULP-neighbour attribution ----------------------------------------
@@ -398,10 +448,11 @@ def _assert_quoted_as(value: str, measured: float, sig: int) -> None:
     """
     quoted = float(value)
     expected = float(f"{measured:.{sig}g}")
-    assert quoted == expected, (
+    assert V.matches_at_printed_precision(measured, value, sig), (
         f"quoted {value!r} is not the measured value {measured!r} rounded to "
         f"{sig} significant figures (which is {expected!r})"
     )
+    assert quoted == expected
 
 
 def test_effective_req6_numbers_match_the_implementation() -> None:
@@ -614,4 +665,221 @@ def test_central_difference_gpp_matches_the_closed_form(h: float, band: float) -
         assert stencil == pytest.approx(truth, rel=band), (
             f"stencil {stencil!r} against closed form {truth!r} at "
             f"{math.degrees(theta)} deg, h={h}"
+        )
+
+
+# --- the prose figures, measured by the script -----------------------------
+#
+# The figures below are quoted in PROSE rather than in a table, so a wrong
+# one has no structure to betray it: there is no second column to disagree
+# with it. They are adjudicated by `scripts/recompute_docstring_numbers.py`
+# -- which owns the parsing, the measurement and the criterion -- and
+# asserted here, so that a wrong figure turns the gate red instead of
+# waiting for a reader to notice.
+#
+# Every test below asserts the NUMBER OF CLAIMS the script checked as well
+# as their verdict. A claim function whose figure stopped parsing would
+# otherwise produce zero records and pass silently, which is the same
+# vacuity this module exists to remove.
+
+
+def _assert_claims_hold(records: list[tuple[str, bool, str]], expected: int) -> None:
+    """Every claim the script checked must hold, and there must be some."""
+    assert len(records) == expected, (
+        f"the script checked {len(records)} claim(s), expected {expected}; a "
+        f"figure that is no longer parsed would be skipped silently otherwise"
+    )
+    for claim, ok, detail in records:
+        assert ok, f"{claim}\n         {detail}"
+
+
+def test_mvp_point_error_matches_the_recomputation() -> None:
+    """The MVP point's absolute and relative error, recomputed."""
+    _assert_claims_hold(V.run_claim(V.check_mvp_point_error), 2)
+
+
+def test_small_x_errors_match_the_recomputation() -> None:
+    """The three small-`x` errors, recomputed."""
+    _assert_claims_hold(V.run_claim(V.check_small_x_errors), 3)
+
+
+def test_angle_deviation_table_matches_the_recomputation() -> None:
+    """The six angle-domain deviations, and the G residual beside them."""
+    _assert_claims_hold(V.run_claim(V.check_angle_deviation_table), 7)
+
+
+def test_impl_internal_residuals_match_the_recomputation() -> None:
+    """The three impl-internal residuals, at `(16, 16)`, `(32, 16)`, `(64, 16)`."""
+    _assert_claims_hold(V.run_claim(V.check_impl_residuals), 3)
+
+
+def test_n_e_3_example_matches_the_recomputation() -> None:
+    """`canonical_voronoi_angle(3, 16)` is the float the docstring prints."""
+    _assert_claims_hold(V.run_claim(V.check_n_e_3_example), 1)
+
+
+def test_pi2_step_figures_match_the_recomputation() -> None:
+    """The `pi/2` early return, the value below it, and both steps."""
+    _assert_claims_hold(V.run_claim(V.check_pi2_step), 5)
+
+
+def test_gpp_magnitude_and_stencil_error_match_the_recomputation() -> None:
+    """The `G''` range over 82-88 degrees, and the two stencil deviations."""
+    _assert_claims_hold(V.run_claim(V.check_gpp_magnitude_and_stencil), 5)
+
+
+def test_retired_inflation_figures_match_the_closed_form() -> None:
+    """The retired implementation's error function, from its closed form.
+
+    The implementation that produced those numbers is gone, but the error
+    function it implemented is a closed form, so every figure quoted from it
+    is still recomputable.
+    """
+    _assert_claims_hold(V.run_claim(V.check_retired_inflation), 11)
+
+
+def test_residual_factor_range_matches_the_recomputation() -> None:
+    """The "smaller by a factor of X-Y" range, recomputed."""
+    _assert_claims_hold(V.run_claim(V.check_residual_factor_range), 2)
+
+
+# --- the closure scan ------------------------------------------------------
+#
+# The guards above pin specific figures. This one closes the set: every
+# decimal literal in the PROSE of `sphere.py`'s docstrings must be
+# classified -- as MEASURED (and by which guard), as EXEMPT (with the reason
+# it cannot be recomputed), or as STRUCTURAL (not a measurement claim at
+# all). A figure that enters the docstrings without a classification is a
+# figure nobody checked.
+#
+# Inline-code spans are excluded: they hold expressions (`x >= 1.0`) and
+# figures that a named guard already pins, and the table below would only
+# restate them.
+
+_PROSE_LITERAL = re.compile(
+    r"(?<![\w.])(\d+\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)(?![\w.])"
+)
+
+_MEASURED = "measured"
+_EXEMPT = "exempt"
+_STRUCTURAL = "structural"
+
+#: literal -> (kind, the guard that pins it, or -- for an exemption -- the
+#: reason it cannot be recomputed).
+_LITERAL_CLASSIFICATION: dict[str, tuple[str, str]] = {
+    # -- the error table's angle labels and its x column ------------------
+    "60.0": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "82.6036": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "89.999": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "89.99999": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "0.7499999999999999": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "0.9834277406156522": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "0.9999999996953826": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "0.9999999999999696": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    "0.9999999999999999": (_MEASURED, "test_table_angle_label_pairs_with_its_own_sin2"),
+    # -- the same table's abs/rel columns ---------------------------------
+    "1.09e-16": (_MEASURED, "test_table_abs_rel_columns_match_high_precision_reference"),
+    "2.67e-15": (_MEASURED, "test_table_abs_rel_columns_match_high_precision_reference"),
+    "3.58e-16": (_MEASURED, "test_table_abs_rel_columns_match_high_precision_reference"),
+    "5.45e-16": (_MEASURED, "test_table_abs_rel_columns_match_high_precision_reference"),
+    "5.75e-16": (_MEASURED, "test_table_abs_rel_columns_match_high_precision_reference"),
+    "5.98e-16": (_MEASURED, "test_table_abs_rel_columns_match_high_precision_reference"),
+    "6.45e-16": (_MEASURED, "test_table_abs_rel_columns_match_high_precision_reference"),
+    # -- the angle-domain deviation table ---------------------------------
+    "2.45e-14": (_MEASURED, "test_angle_deviation_table_matches_the_recomputation"),
+    "3.54e-14": (_MEASURED, "test_angle_deviation_table_matches_the_recomputation"),
+    "3.74e-14": (_MEASURED, "test_angle_deviation_table_matches_the_recomputation"),
+    "4.13e-14": (_MEASURED, "test_angle_deviation_table_matches_the_recomputation"),
+    "4.46e-14": (_MEASURED, "test_angle_deviation_table_matches_the_recomputation"),
+    "6.10e-16": (_MEASURED, "test_angle_deviation_table_matches_the_recomputation"),
+    # -- the pi/2 step ----------------------------------------------------
+    "0.5": (_MEASURED, "test_pi2_step_figures_match_the_recomputation"),
+    "0.4999998481030135": (_MEASURED, "test_pi2_step_figures_match_the_recomputation"),
+    # -- the factor between the angle deviation and the G residual --------
+    "1.4": (_MEASURED, "test_residual_factor_range_matches_the_recomputation"),
+    "3.9": (_MEASURED, "test_residual_factor_range_matches_the_recomputation"),
+    # -- not a measurement claim ------------------------------------------
+    "1e-6": (
+        _STRUCTURAL,
+        "tests/test_sphere.py::test_spherical_l2_normalize_default_eps_is_1e_6",
+    ),
+    # -- recorded numbers of the retired implementation -------------------
+    "0.077": (
+        _EXEMPT,
+        "the Monte-Carlo largest cell area of a centroid set the docstring "
+        "does not name, so it cannot be regenerated",
+    ),
+    "1.8e6": (
+        _EXEMPT,
+        "the retired analysis' scan size; the peak it found IS measured, "
+        "from the closed form that describes it",
+    ),
+    "6.633": (
+        _EXEMPT,
+        "a recorded figure of the retired implementation's error at the MVP",
+    ),
+}
+
+
+def _prose_literals() -> set[str]:
+    """Every decimal literal in the PROSE of `sphere.py`'s docstrings."""
+    tree = ast.parse(inspect.getsource(sphere))
+    literals: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(
+            node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        ):
+            continue
+        doc = ast.get_docstring(node, clean=True)
+        if doc is None:
+            continue
+        prose = re.sub(r"`[^`]*`", " ", doc.replace("\u2212", "-"))
+        literals.update(_PROSE_LITERAL.findall(prose))
+    return literals
+
+
+def _guard_names(path: Path) -> set[str]:
+    """The names of the test functions defined in `path`."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+
+def test_every_prose_literal_in_the_docstrings_is_classified() -> None:
+    """No figure may enter the docstrings without being accounted for.
+
+    The guards above pin specific figures; this closes the set, so a figure
+    added later cannot slip in unchecked.
+    """
+    found = _prose_literals()
+    unclassified = sorted(found - set(_LITERAL_CLASSIFICATION))
+    assert not unclassified, (
+        f"these decimal literals appear in the docstrings' prose but are not "
+        f"classified in _LITERAL_CLASSIFICATION: {unclassified}. Every quoted "
+        f"number must be measured (and guarded), exempted (with the reason), "
+        f"or classified as structural."
+    )
+    stale = sorted(set(_LITERAL_CLASSIFICATION) - found)
+    assert not stale, (
+        f"these literals are classified but no longer appear in the docstrings' "
+        f"prose: {stale}. The classification table must track the docstrings "
+        f"rather than accumulate them."
+    )
+
+
+def test_every_classified_literal_names_a_guard_that_exists() -> None:
+    """A classification that names a guard nobody wrote is a fiction."""
+    local = _guard_names(Path(__file__))
+    other = _guard_names(ROOT / "tests" / "test_sphere.py")
+    for literal, (kind, owner) in sorted(_LITERAL_CLASSIFICATION.items()):
+        if kind == _EXEMPT:
+            assert owner, f"the exemption of {literal!r} must say why"
+            continue
+        guard = owner.split("::")[-1]
+        assert guard in local or guard in other, (
+            f"{literal!r} is classified as {kind} by {owner!r}, but no guard "
+            f"with that name exists"
         )

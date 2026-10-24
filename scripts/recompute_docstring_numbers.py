@@ -1,9 +1,24 @@
-"""Recompute every float64-closed number quoted in `src/decompmoe` docstrings.
+"""Adjudicate the enumerated numeric claims in `src/decompmoe`'s docstrings.
 
 Scope. This script settles label-vs-value pairings and reference-frame
 attributions, i.e. the defect class a spec-side lint cannot reach. It reads
 the literal out of the live docstring, recomputes it, and prints a verdict
 per item. It changes no file.
+
+The claims adjudicated here are the ones enumerated below -- 1 (the
+`_betainc_regularized` error table), 2 (the 1-ulp attribution), 3 (the `G''`
+sign sweep), 4 (the `pi/2` plateau), 6 (the `N_e = 2` frame split), 8 (the
+package's public-surface counts), and the prose claims 9-15. There is no
+claim 5 and no claim 7: the numbering has gaps, and this docstring used to
+imply otherwise by claiming to cover "every" quoted number.
+
+It does NOT cover every quoted number. The per-literal coverage of
+`src/decompmoe/sphere.py`'s docstrings -- every prose figure, with an
+explicit exemption list for the ones that cannot be recomputed -- belongs to
+`tests/test_sphere_docstring_numeric_recompute.py`. This script owns the
+MEASUREMENT and the CRITERION; that test owns the coverage. Both call the
+same primitives below, so the two cannot drift apart -- which is the failure
+mode that let a wrong figure survive behind a vacuous assertion.
 
 Why stdlib+torch+mpmath. Every quantity here is a *float64 behaviour* claim
 (what `sin(theta)**2` evaluates to, what the quadrature returns at a given
@@ -30,17 +45,28 @@ Run: `uv run python scripts/recompute_docstring_numbers.py`
 
 from __future__ import annotations
 
+import ast
+import contextlib
+import decimal
 import importlib
 import math
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 # The console is gbk on this platform; without this the theta/degree labels
 # below print as mojibake and the verdict table is unreadable.
-sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+#
+# IMPORT-SAFE: this module is loaded by `tests/test_sphere_docstring_numeric_
+# recompute.py` through importlib, and pytest's captured stdout is not
+# guaranteed to carry `reconfigure`. A module-level AttributeError here would
+# take the whole test module down, so the call is best-effort.
+with contextlib.suppress(AttributeError):
+    cast(Any, sys.stdout).reconfigure(encoding="utf-8")
 
 # Imported via importlib rather than a top-level `from ... import` so the
 # sys.path bootstrap above runs first without tripping E402.
@@ -53,13 +79,196 @@ ULP53 = 2.0**-53
 PLATEAU_HALF_WIDTH = math.sqrt(ULP53)
 
 _failures: list[str] = []
+_records: list[tuple[str, bool, str]] = []
 
 
-def report(claim: str, ok: bool, detail: str) -> None:
+def report(claim: str, ok: bool, detail: str) -> bool:
     tag = "PASS" if ok else "FAIL"
     print(f"  [{tag}] {claim}\n         {detail}")
+    _records.append((claim, ok, detail))
     if not ok:
         _failures.append(claim)
+    return ok
+
+
+def run_claim(fn: Callable[[], None]) -> list[tuple[str, bool, str]]:
+    """Run a claim function and return the records it produced.
+
+    The test module consumes the claims through this entry point instead of
+    re-implementing them: the PARSING, the MEASUREMENT and the CRITERION stay
+    in one place, so a guard cannot drift away from the tool that produced
+    the numbers it checks.
+    """
+    start = len(_records)
+    fn()
+    return _records[start:]
+
+
+# --- the shared measurement primitives -------------------------------------
+#
+# These are the SINGLE owner of every numeric comparison this repository
+# makes about `src/decompmoe/sphere.py`'s docstrings. The verdict table below
+# and `tests/test_sphere_docstring_numeric_recompute.py` both call them, so
+# the criterion cannot drift between the two -- the failure mode that let a
+# figure which is wrong by a factor of nine survive behind an assertion that
+# was passing.
+
+
+def printed_significant_digits(literal: str) -> int:
+    """How many significant digits the printed literal carries.
+
+    `1.09e-16` carries three, `0.4999998481030135` carries sixteen. Trailing
+    zeros do not count (`Decimal.normalize` drops them), and a bare `1e-08`
+    carries one.
+    """
+    return len(decimal.Decimal(literal).normalize().as_tuple().digits)
+
+
+def matches_at_printed_precision(
+    measured: float, printed: str, sig: int | None = None
+) -> bool:
+    """The printed literal must BE the measured value at its own precision.
+
+    A tolerance band cannot do this job. A figure quoted at N significant
+    digits carries a rounding error of ~0.5 * 10^-N relative, which is the
+    SAME magnitude as a change in its own last digit -- so a band wide enough
+    to admit the rounding also admits the typo. Rounding the measured value
+    to the quoted precision is exact instead, and it is the form
+    governance req-gov-1's "对账方式依数值类型二分" asks for.
+
+    `sig` overrides the count derived from the literal; it exists for the
+    figures quoted at a precision other than the one their literal shows
+    (the req-6 numbers, quoted at seven significant digits).
+    """
+    if sig is None:
+        sig = printed_significant_digits(printed)
+    return float(printed) == float(f"{measured:.{sig}g}")
+
+
+def error_columns_at(
+    x: float, a: float = 7.5, b: float = 0.5
+) -> tuple[float, float]:
+    """`(abs, rel)` error of `_betainc_regularized` against mpmath.
+
+    The reference is `mpmath.mpf(x)` -- the EXACT BINARY value of the float
+    the implementation consumed. Passing `repr(x)` instead shifts the
+    reference by ~4e-17, which `I_x`'s ~1/(2*sqrt(1-x)) sensitivity near
+    x = 1 amplifies into a ~1e-12 phantom error.
+    """
+    impl = sphere._betainc_regularized(x, a, b)
+    exact = mpmath.betainc(
+        mpmath.mpf(a), mpmath.mpf(b), 0, mpmath.mpf(x), regularized=True
+    )
+    delta = abs(mpmath.mpf(impl) - exact)
+    return float(delta), float(delta / exact)
+
+
+def exact_cap_area(theta: float, d_c: int) -> mpmath.mpf:
+    """The exact cap area `1/2 * I_{sin^2(theta)}((d_c-1)/2, 1/2)`."""
+    a = mpmath.mpf(d_c - 1) / 2
+    return mpmath.mpf(1) / 2 * mpmath.betainc(
+        a,
+        mpmath.mpf(1) / 2,
+        0,
+        mpmath.sin(mpmath.mpf(theta)) ** 2,
+        regularized=True,
+    )
+
+
+def exact_root_angle(num_experts: int, d_c: int) -> mpmath.mpf:
+    """The exact root of `G(theta) = 1/N_e` on `(0, pi/2]`, at 50 digits."""
+    target = mpmath.mpf(1) / num_experts
+    lo, hi = mpmath.mpf(0), mpmath.pi / 2
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if exact_cap_area(mid, d_c) < target:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < mpmath.mpf(10) ** (-(mpmath.mp.dps - 5)):
+            break
+    return (lo + hi) / 2
+
+
+def angle_deviation_at(num_experts: int, d_c: int) -> float:
+    """`|theta_impl - theta_exact_root|` in radians."""
+    impl = sphere.canonical_voronoi_angle(num_experts, d_c)
+    return float(abs(mpmath.mpf(impl) - exact_root_angle(num_experts, d_c)))
+
+
+def area_residual_at(
+    theta: float, num_experts: int, d_c: int, *, exact: bool
+) -> float:
+    """`|G(theta) - 1/N_e|` at the returned angle.
+
+    `exact=True` uses the closed form; `exact=False` uses the
+    implementation's own `_cap_area`. The two differ, and the docstring
+    quotes both kinds, so they must not be conflated.
+    """
+    target = mpmath.mpf(1) / num_experts
+    if exact:
+        return float(abs(exact_cap_area(theta, d_c) - target))
+    return float(abs(mpmath.mpf(sphere._cap_area(theta, d_c)) - target))
+
+
+def cap_area_step_at(d_c: int = 16, h: float = 1e-7) -> tuple[float, float, float]:
+    """`(G(pi/2), G(pi/2 - h), step)` from the implementation's own `_cap_area`."""
+    at = sphere._cap_area(math.pi / 2, d_c)
+    below = sphere._cap_area(math.pi / 2 - h, d_c)
+    return at, below, abs(at - below)
+
+
+def closed_form_inflation(deg: float) -> float:
+    """The retired implementation's error function, in degrees.
+
+    `e(theta) = arccos(1 - 2*sin(theta/2)) - theta` -- the chord magnitude
+    mistaken for the versine. It is a closed form, so every figure the
+    docstring quotes from it is recomputable even though the implementation
+    that produced it is gone.
+    """
+    theta = math.radians(deg)
+    return math.degrees(math.acos(1.0 - 2.0 * math.sin(theta / 2.0)) - theta)
+
+
+def residual_factor_range(
+    num_experts: int = 16, dims: tuple[int, ...] = (2, 4, 6, 8, 16, 32)
+) -> tuple[float, float]:
+    """The `(angle deviation / G residual)` range over `dims`.
+
+    The docstring's "those are smaller by a factor of X-Y" compares two
+    DIFFERENT quantities at the returned angle: the angle-domain deviation
+    against the exact `G` residual. Both scale with the same offset from the
+    root, so the ratio is INVARIANT against a one-ulp change of the returned
+    angle -- which is what makes it worth pinning at all.
+    """
+    ratios = []
+    for d_c in dims:
+        theta = sphere.canonical_voronoi_angle(num_experts, d_c)
+        deviation = angle_deviation_at(num_experts, d_c)
+        residual = area_residual_at(theta, num_experts, d_c, exact=True)
+        ratios.append(deviation / residual)
+    return min(ratios), max(ratios)
+
+
+def docstring_of(name: str) -> str:
+    """The live docstring of `name`, read from the module's parsed source.
+
+    `ast` rather than a whole-file regex: a regex over the file cannot tell
+    a docstring's prose from the code around it.
+    """
+    tree = ast.parse(src_text("src/decompmoe/sphere.py"))
+    holders = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    for node in ast.walk(tree):
+        if not isinstance(node, holders):
+            continue
+        if getattr(node, "name", "<module>") != name:
+            continue
+        doc = ast.get_docstring(node, clean=True)
+        if doc is not None:
+            # U+2212 MINUS SIGN, not ASCII '-', so the patterns must see a
+            # hyphen.
+            return doc.replace("\u2212", "-")
+    raise AssertionError(f"docstring for {name!r} not found")
 
 
 def src_text(relative: str) -> str:
@@ -142,8 +351,8 @@ def check_error_columns(rows: list[re.Match[str]]) -> None:
         if row.group("abs") is None:
             continue
         claimed_abs, claimed_rel = row.group("abs"), row.group("rel")
-        ok_abs = mpmath.nstr(delta, 3) == mpmath.nstr(mpmath.mpf(claimed_abs), 3)
-        ok_rel = mpmath.nstr(rel, 3) == mpmath.nstr(mpmath.mpf(claimed_rel), 3)
+        ok_abs = matches_at_printed_precision(float(delta), claimed_abs)
+        ok_rel = matches_at_printed_precision(float(rel), claimed_rel)
         report(
             f"claim 1 abs/rel row {label}",
             ok_abs and ok_rel,
@@ -369,6 +578,351 @@ def check_public_surface() -> None:
         )
 
 
+# --- the prose claims ------------------------------------------------------
+#
+# Everything above adjudicates a figure the docstrings quote in a TABLE or
+# in a short parenthetical. The claims below adjudicate the ones quoted in
+# PROSE, where a wrong figure has no structure to betray it: the MVP point,
+# the small-x side, the angle-domain deviation table, the impl-internal
+# residuals, the pi/2 step, the G'' magnitude, and the retired
+# implementation's closed-form inflation.
+#
+# Every one of them is a MEASUREMENT: the figure is recomputed from the live
+# code (or, for the retired implementation, from the closed form that
+# describes it) and compared against the literal the docstring prints, at
+# the literal's own precision.
+
+
+def _report_measurement(
+    label: str,
+    measured: float,
+    printed: str,
+    *,
+    sig: int | None = None,
+    note: str = "",
+) -> bool:
+    """Compare one measured figure against the literal the docstring prints."""
+    digits = sig if sig is not None else printed_significant_digits(printed)
+    expected = float(f"{measured:.{digits}g}")
+    ok = float(printed) == expected
+    report(
+        label,
+        ok,
+        f"measured={measured:.10g} printed={printed} "
+        f"(the measured value at {digits} significant digit(s) is {expected:.10g})"
+        + (f"  {note}" if note else ""),
+    )
+    return ok
+
+
+def check_mvp_point_error() -> None:
+    print("\n=== claim 9  _betainc_regularized docstring, MVP point error ===")
+    doc = docstring_of("_betainc_regularized")
+    m = re.search(
+        r"at the MVP point \(`a = 7\.5`, `b = 1/2`,\s*`x = ([\d.]+)`\) "
+        r"it is `([\d.e+-]+)` \(relative `([\d.e+-]+)`\)",
+        doc,
+    )
+    if not m:
+        _failures.append("claim 9: MVP point figures not found")
+        print("  [FAIL] MVP point figures not parsed")
+        return
+    x = float(m.group(1))
+    abs_err, rel_err = error_columns_at(x, 7.5, 0.5)
+    _report_measurement("claim 9 MVP point abs", abs_err, m.group(2))
+    _report_measurement("claim 9 MVP point rel", rel_err, m.group(3))
+
+
+def check_small_x_errors() -> None:
+    print("\n=== claim 10  _betainc_regularized docstring, small-x errors ===")
+    doc = docstring_of("_betainc_regularized")
+    m = re.search(
+        r"the errors are\s*`([\d.e+-]+)` at `x = ([\d.e+-]+)`, "
+        r"`([\d.e+-]+)` at `x = ([\d.e+-]+)` and `([\d.e+-]+)` at\s*"
+        r"`x = ([\d.e+-]+)`",
+        doc,
+    )
+    if not m:
+        _failures.append("claim 10: small-x figures not found")
+        print("  [FAIL] small-x figures not parsed")
+        return
+    pairs = (
+        (m.group(1), m.group(2)),
+        (m.group(3), m.group(4)),
+        (m.group(5), m.group(6)),
+    )
+    for abs_lit, x_lit in pairs:
+        abs_err, _rel = error_columns_at(float(x_lit), 0.5, 0.5)
+        _report_measurement(
+            f"claim 10 small-x abs at x = {x_lit}", abs_err, abs_lit
+        )
+
+
+def check_angle_deviation_table() -> None:
+    print("\n=== claim 11  canonical_voronoi_angle docstring, angle-domain deviation ===")
+    doc = docstring_of("canonical_voronoi_angle")
+    block = re.search(
+        r"in \*\*radians\*\* \(exact root taken at 50 decimal\s+digits\) is\s*"
+        r"(.*?)\s*These are NOT the `G` residuals",
+        doc,
+        re.S,
+    )
+    if not block:
+        _failures.append("claim 11: angle-deviation table not found")
+        print("  [FAIL] angle-deviation table not located")
+        return
+    pairs = re.findall(r"d_c=(\d+)\s+([\d.e+-]+)", block.group(1))
+    if len(pairs) != 6:
+        _failures.append(f"claim 11: expected 6 deviation rows, found {len(pairs)}")
+        print(f"  [FAIL] expected 6 deviation rows, found {len(pairs)}")
+        return
+    for d_c_lit, value_lit in pairs:
+        measured = angle_deviation_at(16, int(d_c_lit))
+        _report_measurement(
+            f"claim 11 angle deviation at d_c={d_c_lit}", measured, value_lit
+        )
+
+    m = re.search(r"e\.g\.\s+`([\d.e+-]+)`\s+vs\s+`([\d.e+-]+)`\s+at\s+`d_c\s*=\s*16`", doc)
+    if not m:
+        _failures.append("claim 11: the G residual figure not found")
+        print("  [FAIL] the G residual figure not parsed")
+        return
+    theta = sphere.canonical_voronoi_angle(16, 16)
+    measured = area_residual_at(theta, 16, 16, exact=True)
+    _report_measurement(
+        "claim 11 G residual at d_c=16 (exact G at the returned theta)",
+        measured,
+        m.group(1),
+        note="the angle-domain deviation is the OTHER quantity and is checked above",
+    )
+
+
+def check_impl_residuals() -> None:
+    print("\n=== claim 12  canonical_voronoi_angle docstring, impl-internal residuals ===")
+    doc = docstring_of("canonical_voronoi_angle")
+    m = re.search(
+        r"impl-internal\s+residual is `([\d.e+-]+)`\s+at\s+`\((\d+), (\d+)\)`, "
+        r"`([\d.e+-]+)`\s+at\s+`\((\d+), (\d+)\)`\s+and\s+"
+        r"`([\d.e+-]+)`\s+at\s+`\((\d+), (\d+)\)`",
+        doc,
+    )
+    if not m:
+        _failures.append("claim 12: impl-internal residual figures not found")
+        print("  [FAIL] impl-internal residual figures not parsed")
+        return
+    triples = (
+        (m.group(1), int(m.group(2)), int(m.group(3))),
+        (m.group(4), int(m.group(5)), int(m.group(6))),
+        (m.group(7), int(m.group(8)), int(m.group(9))),
+    )
+    for value_lit, n_e, d_c in triples:
+        theta = sphere.canonical_voronoi_angle(n_e, d_c)
+        measured = area_residual_at(theta, n_e, d_c, exact=False)
+        _report_measurement(
+            f"claim 12 impl-internal residual at ({n_e}, {d_c})",
+            measured,
+            value_lit,
+            note="the implementation's own G at the angle it returned",
+        )
+
+
+def check_n_e_3_example() -> None:
+    print("\n=== claim 13  canonical_voronoi_angle docstring, the N_e=3 example ===")
+    doc = docstring_of("canonical_voronoi_angle")
+    m = re.search(r"canonical_voronoi_angle\(3, 16\) = ([\d.]+)", doc)
+    if not m:
+        _failures.append("claim 13: the N_e=3 example not found")
+        print("  [FAIL] the N_e=3 example not parsed")
+        return
+    measured = sphere.canonical_voronoi_angle(3, 16)
+    printed = m.group(1)
+    # A float64 CLOSED FORM: the printed literal must BE the returned float.
+    report(
+        "claim 13 canonical_voronoi_angle(3, 16) IS the printed float",
+        float(printed) == measured,
+        f"measured={measured!r} printed={printed!r}",
+    )
+
+
+def check_pi2_step() -> None:
+    print("\n=== claim 14  canonical_voronoi_angle docstring, the pi/2 step ===")
+    doc = docstring_of("canonical_voronoi_angle")
+    m = re.search(
+        r"`_cap_area\(pi/2, 16\)`\s*= ([\d.]+)\s*"
+        r"`_cap_area\(pi/2 - 1e-7, 16\)`\s*= ([\d.]+)",
+        doc,
+    )
+    s = re.search(
+        r"a step of `([\d.e+-]+)`, which IS the true step\s+—\s+"
+        r"`([\d.e+-]+)`\s+at this\s+same float argument,\s+"
+        r"`([\d.e+-]+)`\s+at exact",
+        doc,
+    )
+    if not m or not s:
+        _failures.append("claim 14: the pi/2 step figures not found")
+        print("  [FAIL] the pi/2 step figures not parsed")
+        return
+    at, below, impl_step = cap_area_step_at(16, 1e-7)
+    report(
+        "claim 14 _cap_area(pi/2, 16) is exactly 0.5",
+        float(m.group(1)) == at == 0.5,
+        f"measured={at!r} printed={m.group(1)}",
+    )
+    report(
+        "claim 14 _cap_area(pi/2 - 1e-7, 16) IS the printed float",
+        float(m.group(2)) == below,
+        f"measured={below!r} printed={m.group(2)}",
+    )
+    _report_measurement(
+        "claim 14 the step at the same float argument", impl_step, s.group(1)
+    )
+    _report_measurement(
+        "claim 14 the step at the same float argument (restated)",
+        impl_step,
+        s.group(2),
+    )
+    exact_step = float(mpmath.mpf(1) / 2 - exact_cap_area(math.pi / 2 - 1e-7, 16))
+    _report_measurement(
+        "claim 14 the true step at exact pi/2 - 1e-7", exact_step, s.group(3)
+    )
+
+
+def check_gpp_magnitude_and_stencil() -> None:
+    print("\n=== claim 15  voronoi_angle docstring, G'' magnitude and stencil error ===")
+    doc = docstring_of("voronoi_angle")
+    m = re.search(r"runs `\+?([\d.]+)`\u2026`\+?([\d.]+)`", doc)
+    if not m:
+        _failures.append("claim 15: the G'' range figures not found")
+        print("  [FAIL] the G'' range figures not parsed")
+        return
+    lo, hi = math.radians(82.0), math.radians(88.0)
+    n = 61
+    grid = [lo + (hi - lo) * i / (n - 1) for i in range(n)]
+    values = [_true_gpp(theta, 16) for theta in grid]
+    _report_measurement(
+        "claim 15 G'' minimum over 82-88 deg", min(values), m.group(1)
+    )
+    _report_measurement(
+        "claim 15 G'' maximum over 82-88 deg", max(values), m.group(2)
+    )
+
+    s = re.search(
+        r"so `h = ([\d.e+-]+)`\s+is already the optimum at `([\d.]+)\u00b0`\s+"
+        r"\(`rel = ([\d.e+-]+)`\)\s+and every smaller `h`\s+makes it WORSE\s+"
+        r"\(`h = ([\d.e+-]+)`\s+\u2192\s+`([\d.e+-]+)`\)",
+        doc,
+    )
+    if not s:
+        _failures.append("claim 15: the stencil-error figures not found")
+        print("  [FAIL] the stencil-error figures not parsed")
+        return
+    h_opt = float(s.group(1))
+    angle = float(s.group(2))
+    h_small = float(s.group(4))
+    theta = math.radians(angle)
+    truth = _true_gpp(theta, 16)
+
+    def stencil_rel(h: float) -> float:
+        stencil = (
+            sphere._cap_area(theta + h, 16)
+            - 2 * sphere._cap_area(theta, 16)
+            + sphere._cap_area(theta - h, 16)
+        ) / (h * h)
+        return abs(stencil - truth) / abs(truth)
+
+    _report_measurement(
+        f"claim 15 stencil rel at h={h_opt:g}", stencil_rel(h_opt), s.group(3)
+    )
+    _report_measurement(
+        f"claim 15 stencil rel at h={h_small:g}", stencil_rel(h_small), s.group(5)
+    )
+    # The ORDERING is the load-bearing half of the sentence: the stencil
+    # error is dominated by the quadrature, not by truncation, so shrinking
+    # the step makes it worse.
+    report(
+        "claim 15 the optimum step beats the smaller one by an order of magnitude",
+        stencil_rel(h_opt) * 10 < stencil_rel(h_small),
+        f"rel(h={h_opt:g})={stencil_rel(h_opt):.3e} "
+        f"rel(h={h_small:g})={stencil_rel(h_small):.3e}",
+    )
+
+
+def check_retired_inflation() -> None:
+    print("\n=== claim 16  voronoi_angle docstring, the retired implementation ===")
+    doc = docstring_of("voronoi_angle")
+    m = re.search(
+        r"over the sampled grid \(([^)]*)\)\s+by\s+`([^`]+)`",
+        doc,
+    )
+    if not m:
+        _failures.append("claim 16: the retired inflation grid not found")
+        print("  [FAIL] the retired inflation grid not parsed")
+        return
+    angles = [float(a.replace("\u00b0", "")) for a in m.group(1).split("/")]
+    values = [
+        v.strip().lstrip("+").rstrip("\u00b0") for v in m.group(2).split("/")
+    ]
+    for angle, value_lit in zip(angles, values, strict=True):
+        _report_measurement(
+            f"claim 16 retired inflation at {angle:g} deg",
+            closed_form_inflation(angle),
+            value_lit,
+        )
+
+    p = re.search(
+        r"true peak `\+?([\d.]+)\u00b0`\s+at\s+"
+        r"`\u03b8\* = 2\u00b7arcsin\(1/3\) = ([\d.]+)\u00b0`",
+        doc,
+    )
+    if not p:
+        _failures.append("claim 16: the retired inflation peak not found")
+        print("  [FAIL] the retired inflation peak not parsed")
+        return
+    theta_star = math.degrees(2 * math.asin(1 / 3))
+    _report_measurement("claim 16 the retired inflation peak", closed_form_inflation(theta_star), p.group(1))
+    _report_measurement("claim 16 the peak angle", theta_star, p.group(2))
+
+    e = re.search(
+        r"\(`e\(180\u00b0\) = ([\d.]+)`, `e\(0\.5\u00b0\) = \+?([\d.]+)\u00b0`,\s*"
+        r"`e\(179\u00b0\) = \+?([\d.]+)\u00b0`\)",
+        doc,
+    )
+    if not e:
+        _failures.append("claim 16: the retired inflation end points not found")
+        print("  [FAIL] the retired inflation end points not parsed")
+        return
+    _report_measurement("claim 16 retired inflation at 180 deg", closed_form_inflation(180.0), e.group(1))
+    _report_measurement("claim 16 retired inflation at 0.5 deg", closed_form_inflation(0.5), e.group(2))
+    _report_measurement("claim 16 retired inflation at 179 deg", closed_form_inflation(179.0), e.group(3))
+
+    c = re.search(r"where the canonical answer is `([\d.]+)\u00b0`", doc)
+    if not c:
+        _failures.append("claim 16: the crosspolytope canonical angle not found")
+        print("  [FAIL] the crosspolytope canonical angle not parsed")
+        return
+    # A crosspolytope in d_c = 16 dimensions has 2 * 16 = 32 sites.
+    measured = math.degrees(sphere.canonical_voronoi_angle(32, 16))
+    _report_measurement(
+        "claim 16 the crosspolytope canonical angle",
+        measured,
+        c.group(1),
+        note="canonical_voronoi_angle(32, 16) in degrees",
+    )
+
+
+def check_residual_factor_range() -> None:
+    print("\n=== claim 17  canonical_voronoi_angle docstring, the residual factor range ===")
+    doc = docstring_of("canonical_voronoi_angle")
+    m = re.search(r"smaller by\s+a factor of ([\d.]+)\u2013([\d.]+)", doc)
+    if not m:
+        _failures.append("claim 17: the residual factor range not found")
+        print("  [FAIL] the residual factor range not parsed")
+        return
+    low, high = residual_factor_range()
+    _report_measurement("claim 17 the factor range's lower end", low, m.group(1))
+    _report_measurement("claim 17 the factor range's upper end", high, m.group(2))
+
+
 def main() -> int:
     print("Recomputing docstring numbers against the live tree.")
     print(f"ULP at 1.0 (2^-53) = {ULP53!r}")
@@ -378,6 +932,15 @@ def main() -> int:
     check_gpp_signs()
     check_plateau_and_frame()
     check_public_surface()
+    check_mvp_point_error()
+    check_small_x_errors()
+    check_angle_deviation_table()
+    check_impl_residuals()
+    check_n_e_3_example()
+    check_pi2_step()
+    check_gpp_magnitude_and_stencil()
+    check_retired_inflation()
+    check_residual_factor_range()
 
     print("\n" + "=" * 70)
     if _failures:
