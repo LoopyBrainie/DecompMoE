@@ -145,6 +145,31 @@ RE_REF_PLAIN = re.compile(r"\b(req-(?:gov-)?\d+)\b", re.IGNORECASE)
 # Already case-exact on `Req`, and its capture is digits only, so it needs
 # neither the flag nor the lowercase.
 RE_REF_WORD = re.compile(r"\bReq\.?\s*(\d+)\b")
+# The NON-PERMITTED whole-Requirement prose form: `Requirement 11`.
+#
+# This is a FORM surface, not a binding surface. `governance` req-gov-6
+# clause 1 permits a whole-Requirement reference only as `Req N` / `req-N` /
+# `#req-N` plus the Requirement title; `Requirement 11` is not one of them,
+# and none of RE_REF_HASH / RE_REF_PLAIN / RE_REF_WORD matches it — so before
+# this pattern existed, such a citation was invisible to EVERY check: it bound
+# nothing (C5 never judged it), it resolved to nothing (C4 never saw it), and
+# the prose still read as a citation. That is the "double blind" the
+# `scripts/lint_req_citation_form.py` C7 check closes.
+#
+# The colon is what keeps the spec's own headings out of it: a heading is
+# `### Requirement: 4070 MVP Hyperparameter Set`, and after `Requirement`
+# comes a colon rather than whitespace-then-digits. IGNORECASE because a
+# lower-case `requirement 11` is the same defect; the corpus carries no
+# further site either way (measured at the baseline commit).
+#
+# The form covers ALL THREE shapes the contract enumerates in clause 1a:
+# `Requirement 11`, `Requirement #11` and `the Requirement 11` (plus the
+# plural `Requirements 11`). The first draft of this pattern accepted only
+# the first, which left the contract's own second example -- `Requirement
+# #11` -- invisible to every check: it binds nothing, resolves nothing, and
+# reads as a citation. A check that covers one of the three forms the rule
+# names is a check that covers the one the author happened to write down.
+RE_REF_PROSE = re.compile(r"\bRequirements?\s*#?\s*(\d+)\b", re.IGNORECASE)
 
 CAPABILITY_WORDS = (
     ("decompmoe-skeleton", "decompmoe-skeleton"),
@@ -448,6 +473,41 @@ def nearest_capability(line: str, pos: int, rid: str = "", window: int = 48) -> 
     return best[1] if best else None
 
 
+def discarded_qualifiers(line: str, pos: int, rid: str = "", window: int = 48) -> list[str]:
+    """Capability words near `pos` that a reader would take as qualifiers but
+    that `_qualifies` rejected.
+
+    `nearest_capability` silently drops a mention whose span to the reference
+    contains a boundary — an intervening `Req N`, a `;` — and the reference
+    then resolves against a capability the line did not name. When a title
+    fragment for that wrong target also sits on the same line, the citation
+    binds and READS AS CORRECT: two errors cancel out and the gate stays
+    green.
+
+    This returns the dropped mentions so a check can REPORT the drop instead
+    of absorbing it. It is the same scan `nearest_capability` performs, with
+    the same window and the same `_qualifies` test — deliberately not a second
+    implementation of either, because a second implementation of the
+    qualifier rule is exactly how the two would drift apart.
+    """
+    lo, hi = max(0, pos - window), min(len(line), pos + window)
+    dropped: list[str] = []
+    for m in RE_CAP_MENTION.finditer(line, lo, hi):
+        if m.end() > pos:
+            continue
+        low = m.group(1).lower()
+        cap = None
+        for word, name in CAPABILITY_WORDS:
+            if word in low:
+                cap = name
+                break
+        if cap is None:
+            continue
+        if not _qualifies(line[m.end():pos], rid):
+            dropped.append(cap)
+    return dropped
+
+
 def capability_from_path(line: str, pos: int, rid: str = "", window: int = 48) -> str | None:
     """Capability named by a `<capability>/spec.md` path immediately before `pos`."""
     lo = max(0, pos - window)
@@ -659,7 +719,9 @@ def main(argv: list[str] | None = None) -> int:
     # instead of the report.
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, ValueError):
-            stream.reconfigure(encoding="utf-8", errors="replace")
+            stream.reconfigure(  # type: ignore[attr-defined]
+                encoding="utf-8", errors="replace"
+            )
 
     args = list(sys.argv[1:] if argv is None else argv)
     if args:

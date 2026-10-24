@@ -30,13 +30,15 @@ and behaves like a different one does.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(_SCRIPTS_DIR))
 
-import lint_req_gov_6_citation as L
-from lint_no_line_pointers import (
+import lint_req_gov_6_citation as L  # noqa: E402
+from lint_no_line_pointers import (  # noqa: E402
     RE_REF_WORD,
     anchor_inventory,
     capability_of_spec,
@@ -44,9 +46,26 @@ from lint_no_line_pointers import (
     resolve_capability,
 )
 
+# The C7 / C8 / C9 checks live in `scripts/lint_req_citation_form.py`, and the
+# census counts them through THAT script's own check functions: a second copy
+# of the rules here could disagree with the gate that fails them, and a census
+# that disagrees with its own gate silently moves the target the migration is
+# held to. The module is loaded BY PATH, the way this repository's own lint
+# tests load a script that is not an importable package member, because a
+# bare `import` of a sibling script is a resolution the type checker cannot
+# be relied on to see.
+_FORM_SPEC = importlib.util.spec_from_file_location(
+    "_lint_req_citation_form", _SCRIPTS_DIR / "lint_req_citation_form.py"
+)
+if _FORM_SPEC is None or _FORM_SPEC.loader is None:
+    raise SystemExit("cannot load scripts/lint_req_citation_form.py")
+F = importlib.util.module_from_spec(_FORM_SPEC)
+_FORM_SPEC.loader.exec_module(F)
+
 
 def main(root: Path) -> int:
-    specs = [p for p in discover_paths()[0] if capability_of_spec(p)]
+    scanned, _excluded = discover_paths()
+    specs = [p for p in scanned if capability_of_spec(p)]
     inventory = anchor_inventory(specs)
     headings = L.heading_table(specs)
 
@@ -86,12 +105,23 @@ def main(root: Path) -> int:
                 unbound.append((own or "?", line_no, rid, "unbound",
                                 line.strip()[:110]))
 
+    # The three new check classes are counted over the SAME path set the gate
+    # scans (`SCAN_ROOTS` x `SCAN_SUFFIX`), and through the gate's own
+    # predicates, so the census and the gate cannot disagree about how many
+    # there are. The census counts them; the gate fails them.
+    c7 = F.check_c7(scanned)
+    c8 = F.check_c8(scanned, inventory)
+    c9 = F.check_c9(scanned)
+
     report = [
         f"total Req N references : {total}",
         f"bound                  : {bound}",
         f"UNBOUND                : {len(unbound)}",
         f"skipped (C4's domain)  : {skipped}",
         f"clause 3a ambiguities  : {ambiguous}  (C6, counted, NOT failed)",
+        f"C7 non-permitted forms : {len(c7)}  (C7, counted, NOT failed)",
+        f"C8 qualifier drops     : {len(c8)}  (C8, counted, NOT failed)",
+        f"C9 stale source quote  : {len(c9)}  (C9, counted, NOT failed)",
         "",
     ]
     per_cap: dict[str, list[tuple[int, str, str, str]]] = {}
@@ -127,12 +157,16 @@ def _emit(lines: list[str]) -> None:
     The real signal is the write itself failing.
     """
     with contextlib.suppress(AttributeError, ValueError, OSError):
-        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(  # type: ignore[attr-defined]
+            encoding="utf-8"
+        )
     text = "\n".join(lines) + "\n"
     try:
         sys.stdout.write(text)
     except UnicodeEncodeError:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(  # type: ignore[attr-defined]
+            encoding="utf-8", errors="replace"
+        )
         sys.stdout.write(text)
 
 

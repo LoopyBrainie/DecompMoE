@@ -6,12 +6,27 @@ ST-08 / Req 9 (Standard SwiGLU) + Req 10 (no shared expert).
 from __future__ import annotations
 
 import inspect
+import re
 from pathlib import Path
 
 import torch
 
 from decompmoe import experts
 from decompmoe.config import MVPConfig
+
+_REPO_ROOT = Path(experts.__file__).resolve().parents[2]
+_SRC_ROOT = Path(experts.__file__).resolve().parent
+
+#: A line that carries an import statement. `from X import Y` needs the
+#: `import` keyword after the module path, so an ordinary prose line is not
+#: mistaken for a statement.
+_RE_IMPORT_LINE = re.compile(r"^\s*(?:import\b|from\s+[\w.]+\s+import\b)")
+
+#: The tokens the ban names. They are matched as BARE tokens, not as dotted
+#: paths: `from torch.utils import cpp_extension` names the banned module
+#: without spelling the dotted form, and a token-level match is what the
+#: invariant it enforces is written against.
+_BANNED_TOKENS = ("cpp_extension", "triton")
 
 
 def test_swiglu_formula() -> None:
@@ -52,12 +67,38 @@ def test_expert_pool_no_shared_branch() -> None:
     assert len(pool.experts) == cfg.N_e
 
 
-def test_no_custom_kernel() -> None:
-    src = Path(experts.__file__).read_text(encoding="utf-8")
-    assert "cpp_extension" not in src, (
-        "experts.py must not import torch.utils.cpp_extension (Req 9 / 18)"
+def test_no_custom_kernel_imports_repo_wide() -> None:
+    """No module under `src/decompmoe/` may import a custom kernel.
+
+    The invariant is `decompmoe-skeleton` req-15's, and it is scoped to the
+    `src/decompmoe/` PACKAGE (`CLAUDE.md` §6 states the ban repo-wide; this
+    Requirement states the guard's scope, and the guard covers exactly the
+    package). The scan is LINE-scoped and covers import statements only, so a
+    docstring that merely MENTIONS the token is not an import:
+    `extraction.py`'s module docstring names both tokens in prose, and a
+    token-level whole-package grep would report the file that documents the
+    ban as the file that breaks it.
+
+    The import-line pattern needs the `import` keyword after the module path,
+    so an ordinary prose line ("from the module's docstring ...") is not
+    mistaken for a statement. A multi-line import still puts the module name
+    on its first line, which is the line this pattern matches.
+    """
+    offenders = []
+    for path in sorted(_SRC_ROOT.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        for line in text.splitlines():
+            if not _RE_IMPORT_LINE.match(line):
+                continue
+            lowered = line.lower()
+            if any(token.lower() in lowered for token in _BANNED_TOKENS):
+                offenders.append(
+                    f"{path.relative_to(_REPO_ROOT)}: {line.strip()}"
+                )
+    assert not offenders, (
+        "no import statement under src/decompmoe/ may name a custom kernel "
+        "(torch.utils.cpp_extension / triton):\n" + "\n".join(offenders)
     )
-    assert "triton" not in src.lower()
 
 
 def test_isomorphic_to_llama_ffn() -> None:
