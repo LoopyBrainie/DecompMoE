@@ -1,0 +1,17 @@
+# The type checker's checked surface, mirroring `pyrightconfig.json`.
+#
+# `openspec/**` is excluded for the reason the governance spec gives: an
+# archived change is the historical record of what a past change did, and
+# retro-editing it would falsify that record -- so those copies are NOT
+# scanned, and the type errors inside them are not this repository's to fix.
+# The in-flight change under `openspec/changes/` is another session's work
+# for the same reason.
+#
+# `.audit/**` holds gitignored review scratch, not project code.
+#
+# Everything else stays in scope: the project's own sources, its tests and
+# its scripts are all checked, so a real defect cannot hide behind this
+# exclusion.
+
+[src]
+exclude = ["openspec", ".audit"]

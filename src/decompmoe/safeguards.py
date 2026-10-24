@@ -13,13 +13,20 @@ Five safeguards (A6a-2):
 
 from __future__ import annotations
 
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 import torch
 from torch import Tensor
 
 from decompmoe.beta import BETA_MAX
 from decompmoe.sphere import spherical_l2_normalize
+
+if TYPE_CHECKING:
+    # Imported for the type checker only: `MVPConfig` is a frozen dataclass
+    # that a caller hands in, and the annotation is a string so nothing is
+    # resolved at runtime. A runtime import would add an edge from this
+    # module to `decompmoe.config` for no benefit.
+    from decompmoe.config import MVPConfig
 
 # Saturation thresholds (Req 13 / A6a-2)
 BETA_SATURATION_WARN: Final[float] = 0.95 * BETA_MAX  # 30.4
