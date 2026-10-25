@@ -438,7 +438,6 @@ def test_effective_req6_states_the_correct_n_e_2_attribution() -> None:
 
 def _assert_quoted_as(value: str, measured: float, sig: int) -> None:
     """The quoted figure must BE the measured value at its own precision.
-
     A tolerance band cannot do this job: a figure quoted at 7 significant
     figures carries a rounding error of ~5e-8 relative, which is the SAME
     magnitude as a change in its own last digit -- so a band wide enough to
@@ -450,6 +449,21 @@ def _assert_quoted_as(value: str, measured: float, sig: int) -> None:
     assert V.matches_at_printed_precision(measured, value, sig), (
         f"quoted {value!r} is not the measured value {measured!r} rounded to "
         f"{sig} significant figures (which is {expected!r})"
+    )
+
+
+def _assert_printed_as(measured: float, printed: str) -> None:
+    """The printed figure must BE the measurement at the PRINTED precision.
+
+    A tolerance band cannot do this job. A figure quoted at N significant
+    digits carries a rounding error of ~0.5 * 10^-N relative -- the SAME
+    magnitude as a change in its own last digit -- so a band wide enough to
+    admit the rounding also admits the typo. The script owns the criterion;
+    this applies it to the figures that used to be compared with a band.
+    """
+    assert V.matches_at_printed_precision(measured, printed), (
+        f"printed {printed!r} is not the measured {measured!r} rounded to the "
+        f"precision the printed literal carries"
     )
 
 
@@ -514,14 +528,21 @@ def test_n_e_2_relative_and_absolute_frames_are_distinct_figures() -> None:
     absolute = abs(got - math.pi / 2)
     relative = absolute / (math.pi / 2)
 
-    quoted_relative = float(_capture(r"`([\d.e+-]+)`\s+RELATIVE", doc))
-    quoted_absolute = float(_capture(r"ABSOLUTE counterpart `([\d.e+-]+)`", doc))
+    quoted_relative = _capture(r"`([\d.e+-]+)`\s+RELATIVE", doc)
+    quoted_absolute = _capture(r"ABSOLUTE counterpart `([\d.e+-]+)`", doc)
 
-    assert quoted_relative == pytest.approx(relative, rel=1e-4)
-    assert quoted_absolute == pytest.approx(absolute, rel=1e-3)
+    # The precision the literals carry, not a band: the two figures are
+    # quoted at five significant digits, and a band wide enough to admit
+    # that rounding also admits a change in their last digit.
+    _assert_printed_as(relative, quoted_relative)
+    _assert_printed_as(absolute, quoted_absolute)
+    # The coarser print of the same relative figure is pinned too: the
+    # docstring quotes it twice, and the second copy must not drift.
+    quoted_coarse = _capture(r"harmless `([\d.e+-]+)`", doc)
+    _assert_printed_as(relative, quoted_coarse)
     # A frame swap must fail: the two differ by a factor of 1/(pi/2).
-    assert quoted_relative != pytest.approx(absolute, rel=1e-2)
-    assert quoted_absolute != pytest.approx(relative, rel=1e-2)
+    assert float(quoted_relative) != pytest.approx(absolute, rel=1e-2)
+    assert float(quoted_absolute) != pytest.approx(relative, rel=1e-2)
 
 
 def test_absolute_distance_and_plateau_width_are_distinct_figures() -> None:
@@ -538,20 +559,22 @@ def test_absolute_distance_and_plateau_width_are_distinct_figures() -> None:
     absolute = abs(got - math.pi / 2)
     width = math.pi / 2 - _plateau_edge_definition()
 
-    quoted_absolute = float(_capture(r"that `([\d.e+-]+)` is NOT the plateau", doc))
-    quoted_width = float(_capture(r"width `([\d.e+-]+)`; the two differ", doc))
+    quoted_absolute = _capture(r"that `([\d.e+-]+)` is NOT the plateau", doc)
+    quoted_width = _capture(r"width `([\d.e+-]+)`; the two differ", doc)
 
     # `abs=0` is load-bearing: pytest.approx's DEFAULT abs is 1e-12, which
     # would swallow every difference at this scale and make the "these two
     # must differ" comparison vacuously true. Same trap as governance
     # req-gov-1 obligation 1 records for integer closed forms.
-    assert quoted_absolute == pytest.approx(absolute, rel=1e-6, abs=0)
-    assert quoted_width == pytest.approx(width, rel=1e-6, abs=0)
+    _assert_printed_as(absolute, quoted_absolute)
+    _assert_printed_as(width, quoted_width)
     # A swap must fail. The ORDER carries the fact: the absolute distance is
     # the LARGER of the two, by exactly the bisection's overshoot. A signed
     # difference is used because an absolute one is invariant under a swap.
-    assert quoted_absolute > quoted_width
-    assert quoted_absolute - quoted_width == pytest.approx(2.11e-14, rel=0.3, abs=0)
+    assert float(quoted_absolute) > float(quoted_width)
+    assert float(quoted_absolute) - float(quoted_width) == pytest.approx(
+        2.11e-14, rel=0.3, abs=0
+    )
     assert absolute - width == pytest.approx(2.11e-14, rel=1e-2, abs=0)
 
 
@@ -615,13 +638,15 @@ def test_deficit_below_the_plateau_follows_the_stated_scaling_law() -> None:
     assert deficit_2 / deficit_1 == pytest.approx(math.sqrt(2.0), rel=1e-6)
 
     doc = _docstring("canonical_voronoi_angle")
-    quoted_b = float(_capture(r"`B = ([\d.]+)`", doc))
-    quoted_1 = float(_capture(r"measured, `([\d.e+-]+)`\s+at 1 ulp", doc))
-    quoted_2 = float(_capture(r"against `([\d.e+-]+)` at 2 ulps", doc))
-    assert quoted_b == pytest.approx(b_half, abs=5e-4)
-    assert quoted_1 == pytest.approx(deficit_1, rel=1e-4)
-    assert quoted_2 == pytest.approx(deficit_2, rel=1e-4)
-
+    quoted_b = _capture(r"`B = ([\d.]+)`", doc)
+    quoted_1 = _capture(r"measured, `([\d.e+-]+)`\s+at 1 ulp", doc)
+    quoted_2 = _capture(r"against `([\d.e+-]+)` at 2 ulps", doc)
+    # The printed precision, not a band: `B` is quoted at three significant
+    # digits and the two deficits at five, so a band wide enough to admit
+    # that rounding also admits a change in their last digit.
+    _assert_printed_as(b_half, quoted_b)
+    _assert_printed_as(deficit_1, quoted_1)
+    _assert_printed_as(deficit_2, quoted_2)
 
 # --- the retired sign-change claim ----------------------------------------
 
@@ -741,20 +766,39 @@ def test_residual_factor_range_matches_the_recomputation() -> None:
     _assert_claims_hold(V.run_claim(V.check_residual_factor_range), 2)
 
 
+def test_plateau_figures_match_the_recomputation() -> None:
+    """The plateau / `N_e = 2` literals, recomputed.
+
+    The relations between them were guarded before; these are the LITERALS
+    the docstring prints, which a wrong copy of the docstring would satisfy
+    every relation of.
+    """
+    _assert_claims_hold(V.run_claim(V.check_plateau_figures), 5)
+
+
+def test_stencil_and_display_figures_match_the_recomputation() -> None:
+    """The stencil pair, the argument below pi/2, the step and the angle."""
+    _assert_claims_hold(V.run_claim(V.check_stencil_and_display_figures), 5)
+
+
 # --- the closure scan ------------------------------------------------------
 #
 # The guards above pin specific figures. This one closes the set: every
-# decimal literal in the PROSE of `sphere.py`'s docstrings must be
-# classified -- as MEASURED (and by which guard), as EXEMPT (with the reason
-# it cannot be recomputed), or as STRUCTURAL (not a measurement claim at
-# all). A figure that enters the docstrings without a classification is a
-# figure nobody checked.
+# decimal literal in `sphere.py`'s docstrings must be classified -- as
+# MEASURED (and by which guard), as EXEMPT (with the reason it cannot be
+# recomputed), or as STRUCTURAL (not a measurement claim at all). A figure
+# that enters the docstrings without a classification is a figure nobody
+# checked.
 #
-# Inline-code spans are excluded: they hold expressions (`x >= 1.0`) and
-# figures that a named guard already pins, and the table below would only
-# restate them.
+# Inline-code spans are INCLUDED. They hold the module's figures just as the
+# prose does -- `2.2643e-08`, `1.5707963162581635`, `67.24` -- and a figure
+# quoted in a code span is still a figure a reader copies. They also hold
+# code values (parameters, tolerances, x arguments), which are classified
+# STRUCTURAL below. Excluding the spans, as this scan used to, left every
+# quoted figure outside the closure: 8 of them were pinned by no guard at
+# all, and a new one would have slipped in unnoticed.
 
-_PROSE_LITERAL = re.compile(
+_LITERAL = re.compile(
     r"(?<![\w.])(\d+\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)(?![\w.])"
 )
 
@@ -796,6 +840,115 @@ _LITERAL_CLASSIFICATION: dict[str, tuple[str, str]] = {
     # -- the factor between the angle deviation and the G residual --------
     "1.4": (_MEASURED, "test_residual_factor_range_matches_the_recomputation"),
     "3.9": (_MEASURED, "test_residual_factor_range_matches_the_recomputation"),
+    # -- the MVP point and the small-x errors -----------------------------
+    "0.8503215893859075": (_MEASURED, "test_mvp_point_error_matches_the_recomputation"),
+    "3.04e-16": (_MEASURED, "test_mvp_point_error_matches_the_recomputation"),
+    "2.43e-15": (_MEASURED, "test_mvp_point_error_matches_the_recomputation"),
+    "0.02": (_MEASURED, "test_small_x_errors_match_the_recomputation"),
+    "0.001": (_MEASURED, "test_small_x_errors_match_the_recomputation"),
+    "4.53e-17": (_MEASURED, "test_small_x_errors_match_the_recomputation"),
+    "9.42e-18": (_MEASURED, "test_small_x_errors_match_the_recomputation"),
+    "3.54e-20": (_MEASURED, "test_small_x_errors_match_the_recomputation"),
+    # -- the impl-internal residuals and the G residual beside them --------
+    "1.74e-14": (_MEASURED, "test_impl_internal_residuals_match_the_recomputation"),
+    "6.47e-15": (_MEASURED, "test_impl_internal_residuals_match_the_recomputation"),
+    "1.73e-14": (_MEASURED, "test_angle_deviation_table_matches_the_recomputation"),
+    "1.4578378442369877": (_MEASURED, "test_n_e_3_example_matches_the_recomputation"),
+    # -- the pi/2 step, the argument below it and the continuity display --
+    "1.518970e-07": (_MEASURED, "test_pi2_step_figures_match_the_recomputation"),
+    "1.519577e-07": (_MEASURED, "test_pi2_step_figures_match_the_recomputation"),
+    "0.99999999999999": (_MEASURED, "test_stencil_and_display_figures_match_the_recomputation"),
+    "1.5e-07": (_MEASURED, "test_stencil_and_display_figures_match_the_recomputation"),
+    "67.24": (_MEASURED, "test_stencil_and_display_figures_match_the_recomputation"),
+    # -- the stencil pair and the G'' range --------------------------------
+    "2.4567876": (_MEASURED, "test_stencil_and_display_figures_match_the_recomputation"),
+    "2.4567878": (_MEASURED, "test_stencil_and_display_figures_match_the_recomputation"),
+    "7.2e-8": (_MEASURED, "test_gpp_magnitude_and_stencil_error_match_the_recomputation"),
+    "0.74": (_MEASURED, "test_gpp_magnitude_and_stencil_error_match_the_recomputation"),
+    "2.61": (_MEASURED, "test_gpp_magnitude_and_stencil_error_match_the_recomputation"),
+    "2.6e-6": (_MEASURED, "test_gpp_magnitude_and_stencil_error_match_the_recomputation"),
+    # -- the retired implementation's closed-form inflation ----------------
+    "24.3416": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "31.4300": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "30.0000": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "17.0586": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "8.7253": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "31.5863380965": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "38.9424412690": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "0.29": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "7.07": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    "62.5445": (_MEASURED, "test_retired_inflation_figures_match_the_closed_form"),
+    # -- the plateau and the N_e = 2 frame ---------------------------------
+    "1.5707963162581846": (_MEASURED, "test_docstring_plateau_edge_satisfies_its_definition"),
+    "1.0536712e-08": (_MEASURED, "test_absolute_distance_and_plateau_width_are_distinct_figures"),
+    "1.053673e-08": (_MEASURED, "test_absolute_distance_and_plateau_width_are_distinct_figures"),
+    "1.0537e-08": (_MEASURED, "test_n_e_2_relative_and_absolute_frames_are_distinct_figures"),
+    "6.7079e-09": (_MEASURED, "test_n_e_2_relative_and_absolute_frames_are_distinct_figures"),
+    "6.71e-09": (_MEASURED, "test_n_e_2_relative_and_absolute_frames_are_distinct_figures"),
+    "0.658": (_MEASURED, "test_deficit_below_the_plateau_follows_the_stated_scaling_law"),
+    "1.6011e-08": (_MEASURED, "test_deficit_below_the_plateau_follows_the_stated_scaling_law"),
+    "2.2643e-08": (_MEASURED, "test_deficit_below_the_plateau_follows_the_stated_scaling_law"),
+    "0.4999999839886515": (_MEASURED, "test_quoted_one_ulp_value_is_the_one_ulp_neighbour"),
+    "0.49999997735653384": (_MEASURED, "test_the_neither_of_the_two_figure_is_the_two_ulp_point"),
+    "1.5707963162581635": (_MEASURED, "test_plateau_figures_match_the_recomputation"),
+    "0.9999999999999998": (_MEASURED, "test_plateau_figures_match_the_recomputation"),
+    "1.7e-8": (_MEASURED, "test_plateau_figures_match_the_recomputation"),
+    "2.11e-14": (_MEASURED, "test_plateau_figures_match_the_recomputation"),
+    "2.22e-16": (_MEASURED, "test_plateau_figures_match_the_recomputation"),
+    # -- code values, not measurement claims ------------------------------
+    "1.0": (_STRUCTURAL, "the exact-arithmetic endpoint the plateau is defined against"),
+    "7.5": (_STRUCTURAL, "the beta parameter (d_c - 1)/2 the quadrature consumes"),
+    "0.0625": (_STRUCTURAL, "1/16, the MVP cell-area target"),
+    "81.3148": (_STRUCTURAL, "a stencil angle, an input rather than a result"),
+    "83.7313": (_STRUCTURAL, "a stencil angle, an input rather than a result"),
+    "1e-2": (_STRUCTURAL, "a stencil width, an input rather than a result"),
+    "1e-3": (_STRUCTURAL, "a stencil width, an input rather than a result"),
+    "1e-4": (_STRUCTURAL, "a stencil width, an input rather than a result"),
+    "1e-5": (_STRUCTURAL, "a stencil width, an input rather than a result"),
+    "1e-7": (_STRUCTURAL, "the offset the pi/2 step is taken at"),
+    "1e-8": (_STRUCTURAL, "the smallest x the small-x errors are measured at"),
+    "1e-9": (_STRUCTURAL, "the residual bound the spec states, not a measurement here"),
+    "1e-12": (_STRUCTURAL, "the panel-agreement tolerance the helper declares"),
+    "1e-13": (_STRUCTURAL, "the bisection bracket the helper declares"),
+    "1.00147e-03": (
+        _STRUCTURAL,
+        "tests/test_sphere.py::_VORONOI_MC_WITNESS_TOL_DEG owns this value",
+    ),
+    "13.7": (
+        _STRUCTURAL,
+        "tests/test_sphere.py::_VORONOI_MC_WITNESS_TOL_DEG's multiplier",
+    ),
+    # -- recorded numbers of the retired implementation -------------------
+    "115.6651": (
+        _EXEMPT,
+        "the retired implementation's own answer, whose code is gone",
+    ),
+    "0.0071": (
+        _EXEMPT,
+        "the superseded Monte-Carlo derivation this docstring records",
+    ),
+    "27.2": (
+        _EXEMPT,
+        "a ratio against a retired scan's spread, which is itself retired",
+    ),
+    "6.5": (
+        _EXEMPT,
+        "the cell-area margin, derived from a retired scan's largest cell",
+    ),
+    "1.461e-5": (_EXEMPT, "a retired scan's standard error"),
+    "1.5331e-05": (_EXEMPT, "a retired scan's cross-seed standard deviation"),
+    "3.6779e-05": (_EXEMPT, "a retired scan's spread over its seeds"),
+    "2.4817e-5": (_EXEMPT, "a retired scan's true gap at one point"),
+    "2.2667e-5": (_EXEMPT, "a retired scan's true gap at one point"),
+    "6.4561e-5": (_EXEMPT, "a retired scan's true gap at the equal-area point"),
+    "7.39e-09": (_EXEMPT, "a pre-fix deviation of the retired implementation"),
+    "4.29e-05": (_EXEMPT, "a pre-fix deviation of the retired implementation"),
+    "7.870852e-02": (_EXEMPT, "the pre-fix step at pi/2"),
+    "18.68": (_EXEMPT, "the pre-fix step's share of the left limit"),
+    "0.00e+00": (_EXEMPT, "a claim this docstring has already retracted"),
+    "8.29e-07": (_EXEMPT, "the pre-fix single-panel error at the MVP"),
+    "1.57e-01": (_EXEMPT, "the pre-fix single-panel error as x -> 1"),
+    "82.6": (_EXEMPT, "the retired 'convexity boundary' artefact"),
     # -- not a measurement claim ------------------------------------------
     "1e-6": (
         _STRUCTURAL,
@@ -823,8 +976,14 @@ _LITERAL_CLASSIFICATION: dict[str, tuple[str, str]] = {
 }
 
 
-def _prose_literals() -> set[str]:
-    """Every decimal literal in the PROSE of `sphere.py`'s docstrings."""
+def _docstring_literals() -> set[str]:
+    """Every decimal literal in `sphere.py`'s docstrings, prose and code spans.
+
+    The code spans are NOT stripped: they hold the module's figures just as
+    the prose does, and a figure quoted in a code span is still a figure a
+    reader copies. What they also hold -- parameters, tolerances, x
+    arguments -- is classified STRUCTURAL in the table below.
+    """
     tree = ast.parse(inspect.getsource(sphere))
     literals: set[str] = set()
     for node in ast.walk(tree):
@@ -835,8 +994,7 @@ def _prose_literals() -> set[str]:
         doc = ast.get_docstring(node, clean=True)
         if doc is None:
             continue
-        prose = re.sub(r"`[^`]*`", " ", doc.replace("\u2212", "-"))
-        literals.update(_PROSE_LITERAL.findall(prose))
+        literals.update(_LITERAL.findall(doc.replace("\u2212", "-")))
     return literals
 
 
@@ -850,35 +1008,41 @@ def _guard_names(path: Path) -> set[str]:
     }
 
 
-def test_every_prose_literal_in_the_docstrings_is_classified() -> None:
+def test_every_literal_in_the_docstrings_is_classified() -> None:
     """No figure may enter the docstrings without being accounted for.
 
     The guards above pin specific figures; this closes the set, so a figure
-    added later cannot slip in unchecked.
+    added later cannot slip in unchecked -- in the prose OR in a code span.
     """
-    found = _prose_literals()
+    found = _docstring_literals()
     unclassified = sorted(found - set(_LITERAL_CLASSIFICATION))
     assert not unclassified, (
-        f"these decimal literals appear in the docstrings' prose but are not "
+        f"these decimal literals appear in the docstrings but are not "
         f"classified in _LITERAL_CLASSIFICATION: {unclassified}. Every quoted "
         f"number must be measured (and guarded), exempted (with the reason), "
         f"or classified as structural."
     )
     stale = sorted(set(_LITERAL_CLASSIFICATION) - found)
     assert not stale, (
-        f"these literals are classified but no longer appear in the docstrings' "
-        f"prose: {stale}. The classification table must track the docstrings "
+        f"these literals are classified but no longer appear in the docstrings: "
+        f"{stale}. The classification table must track the docstrings "
         f"rather than accumulate them."
     )
 
 
 def test_every_classified_literal_names_a_guard_that_exists() -> None:
-    """A classification that names a guard nobody wrote is a fiction."""
+    """A classification that names a guard nobody wrote is a fiction.
+
+    A MEASURED literal must name the guard that pins it. An EXEMPT or a
+    STRUCTURAL one names what it is instead -- a reason it cannot be
+    recomputed, or the code value it is -- so the table must say something
+    about it either way.
+    """
     local = _guard_names(Path(__file__))
     other = _guard_names(ROOT / "tests" / "test_sphere.py")
     for literal, (kind, owner) in sorted(_LITERAL_CLASSIFICATION.items()):
-        if kind == _EXEMPT:
-            assert owner, f"the exemption of {literal!r} must say why"
+        if kind in (_EXEMPT, _STRUCTURAL):
+            assert owner, f"the {kind} classification of {literal!r} must say why"
             continue
         guard = owner.split("::")[-1]
         assert guard in local or guard in other, (

@@ -454,6 +454,176 @@ def check_gpp_signs() -> None:
 
 # --- claim 4 / 6: the pi/2 plateau and the N_e=2 frame split ---------------
 
+
+def bisect_plateau_edge() -> float | None:
+    """The largest float below `pi/2` whose `_cap_area` is exactly `0.5`.
+
+    Found by BISECTION on the definitional property (`math.sin(theta) ==
+    1.0`), so the measurement never depends on the closed form the
+    docstring quotes. Returns `None` -- and records the failure -- when the
+    bracket or the search invariant breaks.
+
+    Update rule: pred(TRUE) <=> theta >= b. So a FALSE midpoint sits BELOW b
+    and the boundary is above it -> lo = mid; a TRUE midpoint sits AT OR
+    ABOVE b -> hi = mid. Inverting those two silently breaks the
+    pred(hi) == TRUE invariant and the search collapses onto lo.
+    """
+    lo, hi = math.pi / 2 - 1e-6, math.pi / 2
+    if math.sin(lo) == 1.0 or math.sin(hi) != 1.0:
+        _failures.append("plateau: bracket does not straddle the edge")
+        print("  [FAIL] bracket does not straddle the plateau edge")
+        return None
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if mid in (lo, hi):
+            break
+        if math.sin(mid) == 1.0:
+            hi = mid
+        else:
+            lo = mid
+    # lo ends up one step BELOW the plateau (last FALSE); the largest
+    # float that still returns exactly 0.5 is hi.
+    if math.sin(hi) != 1.0 or math.sin(lo) == 1.0:
+        _failures.append("plateau: bisection invariant broken")
+        print("  [FAIL] bisection invariant broken: "
+              f"sin(hi)==1.0 is {math.sin(hi) == 1.0}, "
+              f"sin(lo)==1.0 is {math.sin(lo) == 1.0}")
+        return None
+    return hi
+
+
+def check_plateau_figures() -> None:
+    """The plateau / `N_e = 2` figures the docstring prints as LITERALS.
+
+    The RELATIONS between these figures were already guarded; the LITERALS
+    were not. A docstring can print a wrong difference and still satisfy
+    every relation it states, so "the relation holds" is not the same as
+    "the number printed is the number measured" -- and the second is what
+    a reader actually copies.
+    """
+    print("\n=== claim 18  canonical_voronoi_angle docstring, the plateau literals ===")
+    doc = docstring_of("canonical_voronoi_angle")
+
+    answer = re.search(
+        r"canonical_voronoi_angle\(2, d_c\)`\s+returns\s+`([\d.]+)`", doc
+    )
+    argument = re.search(r"`x = sin\^2` is `([\d.]+)`", doc)
+    agreement = re.search(
+        r"agree to `([\d.e+-]+)` relative, the gap being the `([\d.e+-]+)` float",
+        doc,
+    )
+    overshoot = re.search(r"the two differ by `([\d.e+-]+)`", doc)
+    if not (answer and argument and agreement and overshoot):
+        _failures.append("claim 18: the plateau literals not found")
+        print("  [FAIL] the plateau literals not parsed")
+        return
+
+    # The `N_e = 2` answer and the argument it is evaluated at.
+    got = sphere.canonical_voronoi_angle(2, 16)
+    report(
+        "claim 18 the N_e=2 answer IS the printed float",
+        float(answer.group(1)) == got,
+        f"measured={got!r} printed={answer.group(1)}",
+    )
+    x_2ulp = math.sin(got) ** 2
+    report(
+        "claim 18 the 2-ulp argument IS the printed float",
+        float(argument.group(1)) == x_2ulp,
+        f"measured={x_2ulp!r} printed={argument.group(1)}",
+    )
+
+    # The measured plateau width, from the same bisection claim 4 uses.
+    edge = bisect_plateau_edge()
+    if edge is None:
+        return
+    width = math.pi / 2 - edge
+    _report_measurement(
+        "claim 18 the width's relative agreement with 2^(-53/2)",
+        abs(width - PLATEAU_HALF_WIDTH) / PLATEAU_HALF_WIDTH,
+        agreement.group(1),
+    )
+    _report_measurement(
+        "claim 18 the float grid near pi/2",
+        math.ulp(1.0),
+        agreement.group(2),
+    )
+    _report_measurement(
+        "claim 18 the bisection's overshoot",
+        abs((math.pi / 2 - got) - width),
+        overshoot.group(1),
+    )
+
+
+def check_stencil_and_display_figures() -> None:
+    """The stencil values and the two display literals the docstring prints.
+
+    Same reason as `check_plateau_figures`: the relations were guarded, the
+    printed numbers were not. The stencil's two values are a PAIR -- the
+    measurement and the closed form it is compared against -- so a docstring
+    that printed the right pair in the wrong order, or with one digit
+    wrong, would satisfy every relation it states.
+    """
+    print("\n=== claim 19  docstring literals, the stencil pair and the displays ===")
+
+    stencil_doc = docstring_of("_betainc_regularized")
+    s = re.search(
+        r"stencil `([\d.]+)` at\s+`h = ([\d.e+-]+)`, true `([\d.]+)`", stencil_doc
+    )
+    if not s:
+        _failures.append("claim 19: the stencil literals not found")
+        print("  [FAIL] the stencil literals not parsed")
+        return
+    theta = math.radians(82.6036)
+    h = float(s.group(2))
+    measured_stencil = (
+        sphere._cap_area(theta + h, 16)
+        - 2 * sphere._cap_area(theta, 16)
+        + sphere._cap_area(theta - h, 16)
+    ) / (h * h)
+    _report_measurement(
+        "claim 19 the stencil value", measured_stencil, s.group(1)
+    )
+    _report_measurement(
+        "claim 19 the closed form beside it", _true_gpp(theta, 16), s.group(3)
+    )
+
+    # The argument reached from below, at the same float the step used.
+    doc = docstring_of("canonical_voronoi_angle")
+    argument = re.search(
+        r"`x = math\.sin\(pi/2 - 1e-7\) \*\* 2 =\s+([\d.]+)`", doc
+    )
+    if not argument:
+        _failures.append("claim 19: the pi/2-1e-7 argument not found")
+        print("  [FAIL] the pi/2-1e-7 argument not parsed")
+        return
+    _report_measurement(
+        "claim 19 the argument reached from below",
+        math.sin(math.pi / 2 - 1e-7) ** 2,
+        argument.group(1),
+    )
+
+    # The size of the true step, quoted at two significant digits.
+    step = re.search(
+        r"continuous there to\s+`([\d.e+-]+)`, the size of the true step", doc
+    )
+    if not step:
+        _failures.append("claim 19: the continuity step display not found")
+        print("  [FAIL] the continuity step display not parsed")
+        return
+    true_step = float(mpmath.mpf(1) / 2 - exact_cap_area(math.pi / 2 - 1e-7, 16))
+    _report_measurement("claim 19 the continuity step", true_step, step.group(1))
+
+    # The MVP angle, quoted in degrees at four significant digits.
+    angle_doc = docstring_of("voronoi_angle")
+    display = re.search(r"canonical\(16, 16\) =\s+([\d.]+)\u00b0", angle_doc)
+    if not display:
+        _failures.append("claim 19: the MVP angle display not found")
+        print("  [FAIL] the MVP angle display not parsed")
+        return
+    measured_deg = math.degrees(sphere.canonical_voronoi_angle(16, 16))
+    _report_measurement("claim 19 the MVP angle in degrees", measured_deg, display.group(1))
+
+
 def check_plateau_and_frame() -> None:
     print("\n=== claim 4  plateau width ===")
     print(f"         sqrt(2^-53)          = {PLATEAU_HALF_WIDTH!r}")
@@ -466,50 +636,25 @@ def check_plateau_and_frame() -> None:
     # Measure the plateau instead of restating its closed form. `_cap_area`
     # returns exactly 0.5 iff `math.sin(theta) == 1.0`, so the plateau is the
     # set of floats in [b, pi/2], b = pi/2 - ~sqrt(2^-53). Bisect for b.
-    #
-    # Update rule: pred(TRUE) <=> theta >= b. So a FALSE midpoint sits BELOW b
-    # and the boundary is above it -> lo = mid; a TRUE midpoint sits AT OR
-    # ABOVE b -> hi = mid. Inverting those two silently breaks the
-    # pred(hi) == TRUE invariant and the search collapses onto lo.
-    lo, hi = math.pi / 2 - 1e-6, math.pi / 2
-    if math.sin(lo) == 1.0 or math.sin(hi) != 1.0:
-        _failures.append("claim 4: plateau bracket does not straddle the edge")
-        print("  [FAIL] bracket does not straddle the plateau edge")
-    else:
-        for _ in range(200):
-            mid = (lo + hi) / 2
-            if mid in (lo, hi):
-                break
-            if math.sin(mid) == 1.0:
-                hi = mid
-            else:
-                lo = mid
-        # lo ends up one step BELOW the plateau (last FALSE); the largest
-        # float that still returns exactly 0.5 is hi.
-        if math.sin(hi) != 1.0 or math.sin(lo) == 1.0:
-            _failures.append("claim 4: bisection invariant broken")
-            print("  [FAIL] bisection invariant broken: "
-                  f"sin(hi)==1.0 is {math.sin(hi) == 1.0}, "
-                  f"sin(lo)==1.0 is {math.sin(lo) == 1.0}")
-        else:
-            edge = hi
-            measured = math.pi / 2 - edge
-            print(f"         measured plateau width = {measured!r}")
-            print(f"         (ratio to sqrt(2^-53) = {measured / PLATEAU_HALF_WIDTH:.6f})")
-            report(
-                "claim 4 measured plateau width is O(sqrt(2^-53))",
-                0.99 <= measured / PLATEAU_HALF_WIDTH <= 1.01,
-                f"largest float below pi/2 whose _cap_area is exactly 0.5 is "
-                f"{edge!r} -> width {measured:.6e} rad vs sqrt(2^-53)="
-                f"{PLATEAU_HALF_WIDTH:.6e} rad",
-            )
-            report(
-                "claim 4 _cap_area == 0.5 exactly when sin(theta) == 1.0",
-                sphere._cap_area(edge, 16) == 0.5
-                and sphere._cap_area(math.nextafter(edge, 0.0), 16) != 0.5,
-                f"at edge _cap_area={sphere._cap_area(edge, 16)!r}; one step below "
-                f"{sphere._cap_area(math.nextafter(edge, 0.0), 16)!r}",
-            )
+    edge = bisect_plateau_edge()
+    if edge is not None:
+        measured = math.pi / 2 - edge
+        print(f"         measured plateau width = {measured!r}")
+        print(f"         (ratio to sqrt(2^-53) = {measured / PLATEAU_HALF_WIDTH:.6f})")
+        report(
+            "claim 4 measured plateau width is O(sqrt(2^-53))",
+            0.99 <= measured / PLATEAU_HALF_WIDTH <= 1.01,
+            f"largest float below pi/2 whose _cap_area is exactly 0.5 is "
+            f"{edge!r} -> width {measured:.6e} rad vs sqrt(2^-53)="
+            f"{PLATEAU_HALF_WIDTH:.6e} rad",
+        )
+        report(
+            "claim 4 _cap_area == 0.5 exactly when sin(theta) == 1.0",
+            sphere._cap_area(edge, 16) == 0.5
+            and sphere._cap_area(math.nextafter(edge, 0.0), 16) != 0.5,
+            f"at edge _cap_area={sphere._cap_area(edge, 16)!r}; one step below "
+            f"{sphere._cap_area(math.nextafter(edge, 0.0), 16)!r}",
+        )
 
     print("\n=== claim 6  N_e=2 residual frame split ===")
     got = sphere.canonical_voronoi_angle(2, 16)
@@ -941,6 +1086,8 @@ def main() -> int:
     check_gpp_magnitude_and_stencil()
     check_retired_inflation()
     check_residual_factor_range()
+    check_plateau_figures()
+    check_stencil_and_display_figures()
 
     print("\n" + "=" * 70)
     if _failures:
