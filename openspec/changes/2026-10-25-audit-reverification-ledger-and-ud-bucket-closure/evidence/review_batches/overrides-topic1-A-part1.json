@@ -1,0 +1,362 @@
+{
+  "topic1-A|AC-01|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "CRITICAL",
+    "note": "原述「test_logit_range 与三条梯度测试全部内联 beta*(inner-1.0)、从不 import 被测原语」在 HEAD 不成立：test_logit_range 现直接调用 distance.logit，并加逐元素 `logits <= 1e-5` 与对跖/重合两端点可达性断言；「logit 原语零守卫」的缺陷实体已由 be4607f 消解。",
+    "basis": "判据：`grep -n \"distance.logit\" tests/test_beta.py` 命中 L199/L218/L221/L250/L327 等；`sed -n '177,225p' tests/test_beta.py` 逐字见新断言；`git log --oneline 6593a06..HEAD | grep be4607f` 命中 `be4607f fix(tests): 补齐三处「spec 已声明、测试未兑现」的数值守护`。来源裁决=STILL_REAL（ledger-verdict-field），但实体已消解。"
+  },
+  "topic1-A|AC-01|1": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "",
+    "note": "改判行：来源裁决实测为 `STILL_REAL → CLOSED`（工具按 headline 首 token 误读为 STILL_REAL）。errata 明确本条闭合的是「前向值域无判别力」，动作为把 test_logit_range 改为调用 distance.logit；该动作在 HEAD 成立，故判 FIXED_BY_COMMIT。",
+    "basis": "判据：`sed -n '206,223p' tests/test_beta.py` 见 `logits <= 1e-5` 与 `logit(e1,-e1) ≈ -2β` 断言；修复 commit `be4607f`（`git log --oneline 6593a06..HEAD | grep be4607f`）。来源裁决=errata-headline「裁决 STILL_REAL → CLOSED（残项须限定）」。"
+  },
+  "topic1-A|AC-02|0": {
+    "verdict_after": "PARTIALLY_REAL",
+    "severity_after": "MAJOR",
+    "note": "该覆盖率口径是 pin 态测量，其三个独立佐证在 HEAD 全部失效：UR 已有测试调用（test_a3_contract_alignment.py）、MVPConfig 字段集已有精确集合断言（test_config.py:39）、d_c≠16 已被 d_c∈{2,4,6,8,32} 覆盖；logit 值域/gradcheck/快路径禁令/UR 窗口均已补上原理级断言。残留仍成立但范围显著收窄：MC 采样数与种子常量零断言（AC-40）、1/(2·N_e) 参数化维度只在两点被守（AC-37）、STE 禁令仍只扫一个文件（AC-39）。故由 CRITICAL 降为 MAJOR。",
+    "basis": "判据：`grep -rn \"metrics.UR\" tests/` 命中 test_a3_contract_alignment.py L534/537/552 等；`sed -n '39,72p' tests/test_config.py` 见字段集精确相等断言；`grep -rn \"torch.autograd.gradcheck\" src tests` → 2 处调用点。比例本身无法复测（审计方的变异 harness 不在本仓），故不宣称具体比率。"
+  },
+  "topic1-A|AC-03|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "CRITICAL",
+    "note": "「logit 闭式与值域无原理级守卫、恒返回 0 变异体全绿」在 HEAD 不成立：test_logit_range 直接调用 distance.logit 并断言对跖点 logit(e1,−e1) ≈ −2β（β=4 时为 −8），恒返回 0 的变异体必在该断言处变红；test_logit_no_w_i 仍作为结构守卫存在。",
+    "basis": "判据：`sed -n '199,223p' tests/test_beta.py`（含 `assert distance.logit(e1, -e1, beta_val).item() == pytest.approx(-2 * beta_val, abs=1e-6)`）；`grep -rn \"def test_logit_no_w_i\" tests/` → tests/test_distance.py:54。"
+  },
+  "topic1-A|AC-04|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "CRITICAL",
+    "note": "spec 的凹性错误数值已被改正：HEAD skeleton req-6 写明 G 在整个 (0, π/2) 上严格凸、G'' 在 (0, π) 的唯一零点是 π/2（光滑拐点而非分支端），并专列 d_c=2 的仿射退化情形；82.8/98.1/179.1 在该 spec 内零命中。",
+    "basis": "判据：`grep -nE \"82\\.8|98\\.1|179\\.1\" openspec/specs/decompmoe-skeleton/spec.md` → exit 1（0 命中）；`sed -n '120,131p' openspec/specs/decompmoe-skeleton/spec.md` 逐字见严格凸推导与 d_c=2 退化段。"
+  },
+  "topic1-A|AC-05|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "CRITICAL",
+    "note": "test_voronoi_angle_convexity_boundary 已被删除，取代它的是用解析闭式 _cap_area_d2_closed_form 断言 G''>0 的 test_voronoi_angle_precondition_is_area_below_half；81.3148/82.6036/83.7313 三个伪零点已成为「retired artefact」反向护栏，测试层不再把伪影钉为真值。",
+    "basis": "判据：`git log --oneline -S \"test_voronoi_angle_convexity_boundary\" 6593a06..HEAD -- tests/test_sphere.py` → e50cc02（删除）；`grep -n \"^def test_\" tests/test_sphere.py` 无该函数；`sed -n '983,1010p' tests/test_sphere.py` 见解析闭式护栏。"
+  },
+  "topic1-A|AC-06|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "裁决 FIXED_BY_COMMIT 在 HEAD 复核成立：_betainc_regularized 已改为自适应 8/16 点 Gauss–Legendre（按 _QUAD_RTOL 双阶一致），docstring HISTORY 段逐字保留 pin 态的 8.29e-07（6.633 ppm）与 x→1⁻ 的 1.57e-01，pin 与冻结 commit 的 5.239884e-2/7.870852e-2/1.158112e-1 跳变已不存在。",
+    "basis": "判据：`sed -n '147,200p' src/decompmoe/sphere.py`（自适应规则 + HISTORY 数值逐字）；`git log --oneline 6593a06..HEAD | grep f6461d7` → `f6461d7 fix(a2-errata): correct the A-2 spec defects, then repair the math that correction broke`。"
+  },
+  "topic1-A|AC-07|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「球面归一化分母加 .detach() 后全套 passed」在 HEAD 不成立：tests/test_extraction.py 新增 test_extract_C_gradcheck（float64、atol=1e-5），extract_C 的第 (2)/(4) 步经 spherical_l2_normalize，分母 detach 必在该用例处变红；gradcheck 调用点由 0 增至 2，spec 点名的 Scenario 有了执行者。",
+    "basis": "判据：`grep -rn \"torch.autograd.gradcheck\" src tests openspec/specs` → tests/test_beta.py:287、tests/test_extraction.py:400 两处调用点；`sed -n '371,402p' tests/test_extraction.py`；`grep -rn \"detach\" src/decompmoe/sphere.py` → 0 命中（实现侧无 detach）。"
+  },
+  "topic1-A|AC-08|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「守卫的唯一信号是 assert '_VORONOI_MVP_TABLE' not in src 这条字面量扫描」已不成立：test_no_hardcoded_table_values 按 Scenario 规定形式 grep 四个 MVP 字面量，另有 test_canonical_voronoi_angle_has_no_constant_return_path 以 AST 三规则（R1 禁 (N_e,d_c) 形状容器、R2 单一 return 且值即二分调用、R3 调用闭包内禁常量键字典）独立于表名与表值封禁快路径；d_c≠16 亦已被 canonical_voronoi_angle 的 d_c∈{2,4,6,8,16,32} 实测偏差表覆盖。",
+    "basis": "判据：`sed -n '104,146p'` 与 `sed -n '216,311p' tests/test_sphere.py`；`sed -n '352,372p' src/decompmoe/sphere.py`（六宽度角度域偏差表）。"
+  },
+  "topic1-A|AC-09|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「只覆盖 2/13 点且阻碍正确化」两半均已消解：改用自适应求积后，test_betainc_error_uniform_toward_one 以 mpmath dps=50 为独立 oracle 扫 8 个角度点 + x→1 点 + MVP 点，断言全域 |abs|<1e-12、最坏 <1e-14，且 x→1/MVP 相对误差比 <10（「跃变」不得返回）；钉死伪零点的 test_voronoi_angle_convexity_boundary 已删，实现变正确不再被禁。",
+    "basis": "判据：`sed -n '1717,1800p' tests/test_sphere.py`（mpmath 基准、8 点扫描、1e-12/1e-14 与比值断言）；`grep -n \"def test_betainc_error_uniform_toward_one\" tests/test_sphere.py` → L1717。"
+  },
+  "topic1-A|AC-100|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MINOR",
+    "note": "被引 change 的制品在 HEAD 已不存在：openspec/changes/fix-review-findings-voronoi-precision-and-lineage/ 现为空目录、无 proposal.md，命名偏离 YYYY-MM-DD 前缀惯例的实体随之消失。",
+    "basis": "判据：`ls -la openspec/changes/fix-review-findings-voronoi-precision-and-lineage/` → 仅 `.`/`..`；`git ls-files openspec/changes/fix-review-findings-voronoi-precision-and-lineage` → 0 命中。"
+  },
+  "topic1-A|AC-101|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MINOR",
+    "note": "被引 change 的 tasks.md 已不在 HEAD：该目录现只剩 2 个空的 specs/<capability>/ 壳，「13 个未勾选 task」与「与自身 skip_specs 声明矛盾」的勾选账目漂移实体已消失（空壳本身已被登记为 documented noise）。",
+    "basis": "判据：`ls -la openspec/changes/2026-09-26-followup-spec-wording-bugs-after-precision-disclosure/` → 仅 `specs/`；`git ls-files` 该路径 → 0 命中；HEAD commits `0b9d768 docs(changes): 把两个空目录壳记为 documented noise`。"
+  },
+  "topic1-A|AC-102|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MINOR",
+    "note": "b13-b16 change 已归档（openspec/changes/archive/2026-09-29-fix-b13-b16-src-docstring-and-line-ref-drift/），「24/24 完成且已落库却仍未 archive」的流程积压实体已消解。",
+    "basis": "判据：`ls -d openspec/changes/archive/2026-09-29-fix-b13-b16-src-docstring-and-line-ref-drift` 命中；`git log --oneline 6593a06..HEAD | grep 315065e` → `315065e chore(opsx): archive B13/B14/B15 changes; restore B15 reverted by e50cc02`。"
+  },
+  "topic1-A|AC-10|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「UR 闭式在 tests/ 下零调用零断言」已不成立：metrics.UR 实现 _UR_WINDOW_STEPS=100 的时间轴末窗语义，tests/test_a3_contract_alignment.py 专门断言 200 步历史与其末 100 步同值、且 (1/N_e)·Σ I[f_i>0] 的并集闭式被兑现。",
+    "basis": "判据：`sed -n '74,140p' src/decompmoe/metrics.py`；`sed -n '516,560p' tests/test_a3_contract_alignment.py`（含 `metrics.UR(hist) == metrics.UR(hist[-100:])` 断言）；`grep -rn \"metrics.UR\" tests/` 多处命中。"
+  },
+  "topic1-A|AC-11|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「spec 点名 torch.autograd.gradcheck，仓库内 0 次调用」在 HEAD 不成立：tests/test_extraction.py::test_extract_C_gradcheck 与 tests/test_beta.py::test_gradcheck_logit_wrt_C 两处兑现 skeleton req-7/req-8 的 gradcheck Scenario，代理梯度实现不再能通过全套件。",
+    "basis": "判据：`grep -rn \"torch.autograd.gradcheck\" src tests` → 2 处（tests/test_beta.py:287、tests/test_extraction.py:400）；`sed -n '371,402p' tests/test_extraction.py`；`grep -n \"gradcheck\" openspec/specs/decompmoe-skeleton/spec.md` → L108 与 L169 两条 Scenario。"
+  },
+  "topic1-A|AC-11|1": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "",
+    "note": "改判行：来源裁决实测为 `STILL_REAL → CLOSED`（工具按 headline 首 token 误读为 STILL_REAL）。errata 记录动作为新增 test_extract_C_gradcheck 与 test_gradcheck_logit_wrt_C 并把 gradcheck 调用点由 0 增至 2，该状态在 HEAD 成立，故判 FIXED_BY_COMMIT。",
+    "basis": "判据：`grep -rn \"torch.autograd.gradcheck\" src tests` → 2 处调用点；修复 commit `be4607f`（`git log --oneline 6593a06..HEAD | grep be4607f`）。来源裁决=errata-headline「裁决 STILL_REAL → CLOSED」。"
+  },
+  "topic1-A|AC-12|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「Scenario 规定四个字面量 grep、实际测试 grep 符号名」已不成立：test_no_hardcoded_table_values 现按 Scenario 规定形式对 0.9076/0.4494/0.380/0.0971 做原文子串 grep，并保留 _VORONOI_MVP_TABLE 作为历史 tripwire；检查形式与执行者已一致。",
+    "basis": "判据：`sed -n '97,146p' tests/test_sphere.py`（_MVP_TABLE_VALUES 四元组 + 逐字面量断言）；spec 侧对应 Scenario「no hard-coded table values」见 openspec/specs/decompmoe-skeleton/spec.md。"
+  },
+  "topic1-A|AC-13|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「MVPConfig 字段集契约零断言、加 beta_max 字段全绿」已不成立：test_mvp_field_set_is_exactly_the_geometric_constants_plus_beta_initial 用 dataclasses.fields(MVPConfig) 取全字段名并与 11 名字集合做精确相等断言，spec 禁止的 beta_max（以及 centroids）一旦加入即红。",
+    "basis": "判据：`sed -n '39,72p' tests/test_config.py`（`names = {f.name for f in dataclasses.fields(config.MVPConfig)}` + 精确集合断言）；`grep -rn \"dataclasses.fields\" tests/` 另有 test_a3_contract_alignment.py:324。"
+  },
+  "topic1-A|AC-14|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "Phase 0 球面范数矛盾已在两份 peer spec 间消解：wayfinder req-23 的范数 MUST 已收窄为 Phase 1–4 并写明「This narrowing resolves a peer-spec contradiction」，skeleton req-18 接任 Phase 0 归一化义务并明文「the two MUSTs are no longer in conflict」。",
+    "basis": "判据：`sed -n '662,664p' openspec/specs/wayfinder/spec.md`（Phase scope 段）；`sed -n '462p' openspec/specs/decompmoe-skeleton/spec.md`；commits `1afac58`（narrow Req 23 to Phase 1-4）与 `557a54e`（make Phase 0 and mask obligations normative）。"
+  },
+  "topic1-A|AC-15|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "voronoi_angle/_cap_area 的凹凸性分区图已按真实数学改写：HEAD docstring 明确「G''(θ)=(d_c−2)·sin^{d_c−3}θ·cosθ/B，G 的唯一拐点是 π/2」，并把 81.3148/82.6036/83.7313 记为 RETIRED 伪影；src 文档与 spec 不再陈述与真相源矛盾的数学事实。",
+    "basis": "判据：`sed -n '186,196p' src/decompmoe/sphere.py`（HISTORY 段逐字记 82.6036° 处 stencil 2.4567876 vs 真值 2.4567878，无符号变化）；`sed -n '475,495p' src/decompmoe/sphere.py`。"
+  },
+  "topic1-A|AC-16|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「免责声明挂在不被违约的一侧」已不成立：HEAD canonical_voronoi_angle docstring 给出 d_c=2/4/6/8/16/32 六个宽度的角度域偏差（3.54e-14…6.10e-16），并声明该旧警告「no longer applies and MUST NOT be reintroduced without re-measuring」——偏差量级与方向均被覆盖。",
+    "basis": "判据：`sed -n '352,378p' src/decompmoe/sphere.py`（六宽度偏差表 + 「That warning no longer applies」）。"
+  },
+  "topic1-A|AC-17|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "CentroidDriver.step 的 mask 已由 `mask: Tensor | None = None` 改为必填位置参数 `mask: Tensor`（无默认值），缺 mask 即抛错；broadcast 同一均值的 territory-collapse 分支不再可达，spec 签名与实现一致。",
+    "basis": "判据：`sed -n '104,120p' src/decompmoe/extraction.py`（签名 + 「mask is a **required positional parameter**」注释）；commit `a97e3a7 fix(a3): clone-then-perturb resurrection, require per-expert mask`。"
+  },
+  "topic1-A|AC-18|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "反射分支测试现已真正执行该分支并被其钉住：断言 `_cap_area(π, d_c) ≈ 1.0`，构造使某 cell 面积 > 0.5 的夹具，并对 `_cap_radius` 打桩记录每次求逆，断言确实出现过面积 >0.5 且其半径 > π/2（原「通过但对量级跳变不敏感」的形态已不存在）。",
+    "basis": "判据：`sed -n '1092,1155p' tests/test_sphere.py`（spy on _cap_radius + `over` 断言 + `r > math.pi/2`）。"
+  },
+  "topic1-A|AC-19|0": {
+    "verdict_after": "PARTIALLY_REAL",
+    "severity_after": "MAJOR",
+    "note": "上游 openspec archive 吞 anchor 的机制在 HEAD 仍在（CLI 已到 1.14.3，scripts/run_gates.py 仍逐字记录「openspec archive drops the anchor of the Requirement following the one it rewrote」）；但「静默」这一半已闭合——仓库已有可执行的 anchor 账本（run_gates.py anchor-ledger --write|--verify）、check_anchor_coverage() 门禁，以及 CLAUDE.md §3③ 强制的「写账本→归档→比对→手术式补回→复测」流程（req-gov-10），被吞的 anchor 不可能再无声通过。",
+    "basis": "判据：`sed -n '348,360p' scripts/run_gates.py`（anchor 吞掉机制仍存）与 `sed -n '521,545p'`（ledger 写入）；`openspec --version` → 1.14.3；`grep -n 'req-gov-10' openspec/specs/governance/spec.md` → L534；实测 `uv run python -c 'import run_gates; print(run_gates.check_anchor_coverage())'` → `[]`（23/15/36 anchor 全覆盖）。"
+  },
+  "topic1-A|AC-20|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「门禁清单对 anchor 事故全部返回 exit 0」已不成立：HEAD 的门禁入口 scripts/run_gates.py 内含 check_anchor_coverage()（逐 Requirement 核对 anchor 覆盖并报重复声明），与 --specs 那条不带 --strict 的路径区分开，锚点 100% 覆盖这一硬约束已有可执行形式。",
+    "basis": "判据：`sed -n '805,818p' scripts/run_gates.py`（anchor coverage 分支，PASS 时打印 anchor 总数）；实测 `uv run python -c 'import run_gates as g; print(g.check_anchor_coverage())'` → `[]`，`anchor_ledger()` → decompmoe-skeleton=23 / governance=15 / wayfinder=36；`openspec/specs/governance/spec.md` L495 req-gov-8 记「通过与不知道不可混读」。"
+  },
+  "topic1-A|AC-21|0": {
+    "verdict_after": "STILL_REAL",
+    "severity_after": "MAJOR",
+    "note": "仓库在 HEAD 仍无任何 CI 配置：.github/ 不存在、.gitlab-ci.yml 不存在，根目录与两层子目录下除 openspec/config.yaml 外无任何 yml，亦无 pre-commit/Makefile 等钩子；门禁仍只能人工触发，anchor 吞掉与制品非法这类事故没有强制拦截点。",
+    "basis": "判据：`ls -a .github` → No such file or directory；`ls .gitlab-ci.yml` → No such file or directory；`ls -a | grep -iE 'pre-commit|makefile|jenkins|travis|buildkite|drone|circleci'` → 0 命中；`find . -maxdepth 2 -name '*.yml'`（排除 openspec/.git）→ 0 命中。"
+  },
+  "topic1-A|AC-22|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "被引的两个 100% 完成 change 均已归档（b13-b16 与 b15-test-loss 现各在 openspec/changes/archive/ 下），「既无 specs/ delta 也无 skip_specs 标记、永远无法走完归档」的非法制品实体已消失。",
+    "basis": "判据：`ls -d openspec/changes/archive/2026-09-29-fix-b13-b16-src-docstring-and-line-ref-drift openspec/changes/archive/2026-09-29-fix-b15-test-loss-actual-embedding` → 两处均命中；`ls openspec/changes/` 现存未归档 change 仅 4 个。"
+  },
+  "topic1-A|AC-23|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "b10-b11-b12 change 已归档为 openspec/changes/archive/2026-09-29-fix-b10-b11-b12-test-guard-fidelity/，目录已进入版本控制、其 delta 也已 sync 进主 spec——HEAD skeleton req-6 用 `≈ 1.1735 rad (≈ 67.24°)` 的 4dp 展示并由 `round(θ,4)==1.1735` 钉住，旧 `abs=1e-4` 表述已不存在。",
+    "basis": "判据：`ls -d openspec/changes/archive/2026-09-29-fix-b10-b11-b12-test-guard-fidelity` 命中；`git ls-files` 该路径非空；commit `c0ec330 chore(opsx): archive b10-b11-b12 and voronoi-angle review findings`；`grep -n '1.1735 rad' openspec/specs/decompmoe-skeleton/spec.md` 命中 req-6 正文。"
+  },
+  "topic1-A|AC-24|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "lint 现强制反链指向具体票文件：REQUIRED_FORM_PATTERNS 把 `wayfinder/tickets/` 映射为 `wayfinder/tickets/[A-Za-z0-9]+-[0-9A-Za-z]+\\.md`，裸目录形式与无 .md 后缀形式不再能与规范形式区分（脚本注释即以 AC-24 命名该规则）；未映射 capability 回落到同一严格票形式而非宽松前缀。",
+    "basis": "判据：`sed -n '119,150p' scripts/lint_no_source_field_drift.py`；实测 `python3 scripts/lint_no_source_field_drift.py` → `OK (3 file(s) scanned, no violations, 20 grandfathered absence(s))`，exit=0。"
+  },
+  "topic1-A|AC-25|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「门禁结论无法复现」已不成立：run_gates.py 在运行前后各取一次工作树快照，差异时报 `GATE RESULT INVALID: worktree changed during run` 并返回 EXIT_INVALID(2)，与报红的 exit 1 严格区分，明文拒绝把它读成 pass。",
+    "basis": "判据：`sed -n '828,848p' scripts/run_gates.py`（after = worktree_snapshot() / moved / return EXIT_INVALID）；`grep -n 'req-gov-8' openspec/specs/governance/spec.md` → L495（Gate Result Must Be Reproducible）。"
+  },
+  "topic1-A|AC-26|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "本条是「镜像分歧误合」的先例记录，来源三镜 verdict 一致为 FIXED_BY_COMMIT（fixingCommit=315065e），审计自身 [2026-10-03 复验] 已纠正该误合；HEAD 复核确认 pin 态 `actual=` 计数为 10、pin blob 与 b272787 blob 逐字节相同，且 315065e 是 HEAD 祖先，FIXED_BY_COMMIT 成立。",
+    "basis": "判据：`git show 6593a06:tests/test_loss.py | grep -c \"actual=\"` → 10；`git rev-parse 6593a06:tests/test_loss.py b272787:tests/test_loss.py` → 同为 6ddbdefbdbf8ccdec3eef345407a532140f31325；`git merge-base --is-ancestor 315065e HEAD` → exit 0；`grep -c \"actual=\" tests/test_loss.py` → 16。"
+  },
+  "topic1-A|AC-27|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「行号漂移成族失效」已消解：req-36 整段被移除、其四条保证迁至 req-20（新增 req-20-mci / req-20-source 块锚）与 governance req-gov-6，三份 spec 正文的行号字面量清零，并新增 scripts/lint_no_line_pointers.py 四类门禁（C1 行号引用 / C2 anchor 唯一与覆盖 / C3 正文内联 anchor / C4 引用可解析）逐类封堵复发。",
+    "basis": "判据：`grep -cE \"spec\\.md[ :]*L[0-9]+\" openspec/specs/*/spec.md` → 三份均 0；实测 `python3 scripts/lint_no_line_pointers.py` → `OK (39 file(s) scanned, 3 capability spec(s), no violations)`，exit=0；`git log --oneline -S 'req-36' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → a1f0caa。"
+  },
+  "topic1-A|AC-28|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "COMMON 事实 #4 的口径已在 spec 中精确化：HEAD skeleton req-6 写明 G 在 (0, π/2) 严格凸、G''(π/2)=0 且 π/2 是光滑拐点而非分支端，并专列 d_c=2 的仿射退化情形（G''≡0、严格凸退化为恒等、Jensen 取等号、前置条件仅余 ∀i: A_i<0.5）。",
+    "basis": "判据：`sed -n '120,131p' openspec/specs/decompmoe-skeleton/spec.md`（含「Scenario: d_c = 2 affine degeneration」整段）。"
+  },
+  "topic1-A|AC-29|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「诚实边界」的可执行部分已闭合：HEAD skeleton req-6 给出正确的 Jensen 推导与正确前置条件（面积条件 ∀i: A_i<0.5，而非不存在的 theta_conv 阈值），并明写「The one-sided bound MUST therefore NOT be asserted unconditionally — beyond a hemisphere it is OBSERVED BEHAVIOUR, NOT A THEOREM」，与 D3 的边界表述一致。",
+    "basis": "判据：`sed -n '120,124p' openspec/specs/decompmoe-skeleton/spec.md`；`grep -rn \"theta_conv\" src tests openspec/specs` → 0 命中。"
+  },
+  "topic1-A|AC-30|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "来源裁决 FIXED_BY_COMMIT（修复 commit a97e3a7）在 HEAD 复核成立：CentroidDriver 类定义位于 src/decompmoe/extraction.py:98，step 的 mask 为必填位置参数、缺 mask 抛错，territory-collapse 的退化闭式分支已被消解；该条「结论保留、证据废弃」的记录已闭合。",
+    "basis": "判据：`sed -n '98,120p' src/decompmoe/extraction.py`（class CentroidDriver 与 step 签名）；`git log --oneline 6593a06..HEAD | grep a97e3a7` → `a97e3a7 fix(a3): clone-then-perturb resurrection, require per-expert mask, window UR`。"
+  },
+  "topic1-A|AC-31|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "req-gov-1 的自指缺陷已消解：obligation 1 的规范理由已从（被证伪的）容差公式改为版本无关性，并逐字更正容差语义（pytest 9.1.1 上 `rel` 默认 None、`abs` 分支先于 max 返回，故容差恰为 abs）；req-gov-5 §4 的 C1/C2/C3 实例现在为真；数值比较纪律另有 req-gov-13/14/15/16 与 lint 机器封堵，治理「所有数值守卫」的规则不再零守卫。",
+    "basis": "判据：`sed -n '13p' openspec/specs/governance/spec.md`（obligation 1 理由与 [measured on pytest 9.1.1] 出处）；`sed -n '221,225p'`（C3 实例：rel 默认 None、abs 分支先返回）；实测 `python3 scripts/lint_no_implicit_relative_tolerance.py` → `OK (46 file(s) scanned, every comparison declares its relative term)`，exit=0。"
+  },
+  "topic1-A|AC-32|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "territory_collapse 已不再是悬空 MUST：wayfinder req-2 把它标为「deferred、非 MVP 级 MUST 级代码标识符」，紧邻的 deferred-contract Requirement 明写「the codebase MUST NOT be required to expose a territory_collapse symbol」，并由 Scenario 列出 6 个必须解析的 MUST 级标识符，spec 侧不再留悬空。",
+    "basis": "判据：`sed -n '24p;36p;42p' openspec/specs/wayfinder/spec.md`；`grep -rn \"territory_collapse\" src/ tests/ --include=*.py` → 0 命中（与「声明为 deferred」一致）；commit `1afac58`。"
+  },
+  "topic1-A|AC-33|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "「UR 闭式 src 有实现而 tests 零调用」已不成立：tests/test_a3_contract_alignment.py 直接调用 metrics.UR 断言 W=100 窗口语义与 (1/N_e)·Σ I[f_i>0] 闭式，src/test 两侧的缺口已闭合。",
+    "basis": "判据：`grep -rn \"metrics.UR\" tests/` → test_a3_contract_alignment.py L534/537/538/552/554/574 等多处；`sed -n '516,560p' tests/test_a3_contract_alignment.py`。"
+  },
+  "topic1-A|AC-34|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "req-36 整段在 HEAD 已不存在（wayfinder spec 的 anchor 序列止于 req-34），其四条保证迁至 req-20（新增 req-20-mci / req-20-source 块锚）与 governance req-gov-6（Cross-Reference Anchor Contract），并新增 lint_no_line_pointers.py 门禁防止行号指针复发——「整段以行号指针钉真相源」的实体已消失。",
+    "basis": "判据：`grep -n '<a id=\"req-' openspec/specs/wayfinder/spec.md` → 末位 req-34（L899），无 req-36；`git log --oneline -S 'req-36' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → a1f0caa（commit message 逐字记「REMOVE req-36 (its Scenario titles carried line pointers…)」）；`python3 scripts/lint_no_line_pointers.py` exit=0。"
+  },
+  "topic1-A|AC-35|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "与 AC-14 同源：wayfinder req-23 的球面范数 MUST 已收窄为 Phase 1–4，skeleton req-18 接任 Phase 0 归一化义务并明文两条 MUST 不再冲突，因此「只在 Phase 0 被真正调用时才引爆」的雷已拆。",
+    "basis": "判据：`sed -n '662,664p' openspec/specs/wayfinder/spec.md`（Phase scope：Phase 0 explicitly excluded，并自陈该收窄正是为消解 peer-spec 矛盾）；`sed -n '462p' openspec/specs/decompmoe-skeleton/spec.md`。"
+  },
+  "topic1-A|AC-36|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MAJOR",
+    "note": "被引 change 的 proposal.md 已不在 HEAD（目录为空），「声称 3 个 Modified Capability 却无 specs/ 目录」的悬空 delta 声明实体消失；wayfinder 层「主 spec 改动失去可追溯 delta 来源」的随之失效。",
+    "basis": "判据：`ls -la openspec/changes/fix-review-findings-voronoi-precision-and-lineage/` → 仅 `.`/`..`；`git ls-files openspec/changes/fix-review-findings-voronoi-precision-and-lineage` → 0 命中。"
+  },
+  "topic1-A|AC-37|0": {
+    "verdict_after": "STILL_REAL",
+    "severity_after": "MEDIUM",
+    "note": "残留仍成立：_dead_expert_threshold 的 1/(2·N_e) 参数化依赖仍只被两个硬编码点断言（N_e=16、N_e=64），没有一般性守护——查表变异体 MUT3（按 N_e 查表）与 MUT4（1/(2·round(sqrt(N_e))²)）在 N_e=16 给 1/32、N_e=64 给 1/128，与真式同值，故仍能存活。实现本身正确，缺的是参数化维度的守护。",
+    "basis": "判据：`grep -rn \"_dead_expert_threshold(\" tests/ --include=*.py` → 仅 N_e=16（tests/test_safeguards.py:823、:1037）与 N_e=64（:845）三处取值，无其它 N_e；`sed -n '42,45p' src/decompmoe/safeguards.py` → `return 1.0 / (2.0 * N_e)`；代入口径 `1/(2·round(sqrt(16))²)=1/32`、`1/(2·round(sqrt(64))²)=1/128`，与被守点同值。"
+  },
+  "topic1-A|AC-38|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "「守卫归属错位且为单线」已消解：test_partition_of_unity 现在把 local_softmax 与「仅在非 -inf 项上归一化的 softmax」闭式对账，常数 [0.5,0.5] 变异体在该用例内即红，不再依赖属于 Req 31 的 test_forward_formula_strictness。",
+    "basis": "判据：`sed -n '53,88p' tests/test_gating.py`（`expected = torch.softmax(filled, dim=-1)` + `torch.allclose(p, expected, atol=1e-6)` 断言，并注明非活跃项须填 -inf 而非 0）。"
+  },
+  "topic1-A|AC-38|1": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "",
+    "note": "改判行：来源裁决实测为 `STILL_REAL → CLOSED`（工具按 headline 首 token 误读为 STILL_REAL）。errata 的动作即给 test_partition_of_unity 增加闭式交叉校验，修复 commit `be4607f`，HEAD 复验该交叉校验在位，故判 FIXED_BY_COMMIT。",
+    "basis": "判据：`sed -n '65,88p' tests/test_gating.py`（闭式交叉校验与 -inf 陷阱注释）；修复 commit `be4607f`（`git log --oneline 6593a06..HEAD | grep be4607f`）。来源裁决=errata-headline「裁决 STILL_REAL → CLOSED」。"
+  },
+  "topic1-A|AC-39|0": {
+    "verdict_after": "STILL_REAL",
+    "severity_after": "MEDIUM",
+    "note": "残留仍成立：spec req-15 仍写「NO occurrence of `StraightThroughEstimator` or `straight_through` in `src/decompmoe/`」，而执行者 tests/test_extraction.py::test_no_surrogate_in_codebase 仍只读 extraction.__file__ 一个文件，其余模块（gating.py 等）无覆盖，spec 措辞与执行范围仍不一致。（同处对 `.detach()` 的范围已按 req-18 收窄为 extract_C 本体，与本条所述 STE grep 作用域不是同一件事。）",
+    "basis": "判据：`grep -rn \"StraightThroughEstimator\\|straight_through\" openspec/specs/*/spec.md tests/ --include=*.py --include=*.md` → spec 侧 1 处（skeleton req-15）、tests 侧仅 tests/test_extraction.py:410/413，无任何 src/decompmoe/ 全树 grep；`sed -n '406,416p' tests/test_extraction.py` 见 `src_path = Path(extraction.__file__)`。"
+  },
+  "topic1-A|AC-40|0": {
+    "verdict_after": "STILL_REAL",
+    "severity_after": "MEDIUM",
+    "note": "残留仍成立且已用变异实测确认：tests/ 中 1_000_000 与 20260929 只出现在 docstring 与符号引用里，无任何 == 断言；把 VORONOI_AREA_SEED 改为 12345 且 VORONOI_AREA_SAMPLES 改为 100_000 后，全套件仍 713 passed / 1 skipped 全绿——「MC 容差断言静默换基准而无一失败」在 HEAD 逐字成立。",
+    "basis": "判据：`grep -rn \"VORONOI_AREA_SAMPLES\\|VORONOI_AREA_SEED\" tests/ --include=*.py` → 6 处（tests/test_sphere.py L639/888/958 为 docstring，L1115/1117/1121 为符号引用），无值断言；变异命令（在 /tmp 副本上，不动仓库）`sed -i 's/^VORONOI_AREA_SEED = 20260929$/VORONOI_AREA_SEED = 12345/'` 与 `sed -i 's/^VORONOI_AREA_SAMPLES = 1_000_000$/VORONOI_AREA_SAMPLES = 100_000/'`，随后 `uv run pytest -o pythonpath=<副本>/src -q` → `713 passed, 1 skipped`（无失败）。"
+  },
+  "topic1-A|AC-41|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "UR 窗口语义已实现并有 spec Scenario + 测试：metrics.UR 只取时间轴末 100 步，2-D 输入按 (T, N_e) 读、ndim≥3 显式拒绝，且按「窗口内并集」语义求值；R_H / S_load 的滑窗子项也已消解——HEAD req-20 指标表把 R_H 标为「Windowing deferred」、S_load 标为「Evaluated on a single step … never claimed one」，不再声明未实现的滑窗。",
+    "basis": "判据：`sed -n '76,140p' src/decompmoe/metrics.py`（_UR_WINDOW_STEPS=100、any_active 并集求值）；`sed -n '540,560p' openspec/specs/wayfinder/spec.md`（Scenario: UR window, axis semantics and closed form）；`sed -n '476,478p' openspec/specs/wayfinder/spec.md`（R_H/S_load 行）；`sed -n '516,560p' tests/test_a3_contract_alignment.py`。"
+  },
+  "topic1-A|AC-42|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "「docstring 只披露 MVP 点、未披露 x→1 误差跃变」已不成立：HEAD _betainc_regularized 给出全域误差表（θ=60°/82.6036°/89.999°/89.99999° 的绝对误差均在 1e-16 量级），并以 HISTORY 段逐字记录 pin 态的 8.29e-07 → 1.57e-01 跃变，同时声明调用方可依赖全域 1e-12 绝对界；跃变本身亦已不存在。",
+    "basis": "判据：`sed -n '147,186p' src/decompmoe/sphere.py`（ACCURACY 表 + ⚠️ HISTORY 段）；`sed -n '1717,1730p' tests/test_sphere.py`（test_betainc_error_uniform_toward_one 的 8 点扫描）。"
+  },
+  "topic1-A|AC-43|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "resurrect_expert 已改为克隆后扰动：返回 c_perturbed = spherical_l2_normalize(c_centroids[j_star] + ε)，克隆源是供体行 j_star，输出在单位球面上——「返回裸 ε、落在近似均匀随机方向、破坏球面归一不变量」的偏离已消解。",
+    "basis": "判据：`sed -n '201,245p' src/decompmoe/safeguards.py`（docstring 明写 `c_perturbed = spherical_l2_normalize(c_centroids[j_star] + ε)` 与 clone source = row j_star）；commit `a97e3a7 fix(a3): clone-then-perturb resurrection`。"
+  },
+  "topic1-A|AC-44|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "loss.py 已不再硬编码 100K 边界：pin 的 _PHASE_BOUNDS 常量被 schedule.phase_boundaries(total_steps) 取代，_lambda_at 与 total_loss 把 total_steps 一路透传，phase_id/phase_beta_max 与 λ(t) 在非 100K 运行时不再静默错位。",
+    "basis": "判据：`git show 6593a06:src/decompmoe/loss.py | sed -n '31p'` → `_PHASE_BOUNDS: Final[tuple[int, ...]] = (1_000, 6_000, 26_000, 56_000, 100_000)`；HEAD `sed -n '58,70p;136p' src/decompmoe/loss.py` → `bounds = phase_boundaries(total_steps)` 与 `lam = _lambda_at(phase, step, total_steps)`；`grep -rn \"total_steps\" src/decompmoe/loss.py` → 4 处透传。"
+  },
+  "topic1-A|AC-45|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "与 AC-32 同源：territory_collapse 已获显式 deferral 标注（req-2 明写它不是 MVP 级 MUST 级标识符，专门 Requirement 声明 codebase MUST NOT be required to expose it 并把它列为 spec-only），不再是「既无实现也无 deferral 标注」的悬空标识符。",
+    "basis": "判据：`sed -n '24p;36p;42p' openspec/specs/wayfinder/spec.md`；`grep -rn \"territory_collapse\" src/ tests/ --include=*.py` → 0 命中（与声明的 deferred 状态一致）。"
+  },
+  "topic1-A|AC-46|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "spec 声称球面归一化输出 pow(2).sum(-1) == 1.0 exactly 已改为维度相关界：HEAD skeleton req-19 写 `|pow(2).sum(-1) − 1.0| ≤ d_c·eps`，明写「the exact == 1.0 equality holds only in exact real arithmetic」「本 Scenario MUST NOT be restated as a bare ==」，并由测试在 dim∈{8,16,32,128,512,1024,4096,16384}、float64/float32 双向守护。",
+    "basis": "判据：`sed -n '492,501p' openspec/specs/decompmoe-skeleton/spec.md`（req-19 正文与 Scenario）；`grep -n \"def test_spherical_l2_normalize_residual_dimension_dependent_bound\" tests/test_sphere.py` → L1825。"
+  },
+  "topic1-A|AC-47|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "自指盲区已闭合：_betainc_regularized 现在有 mpmath dps=50 的独立 oracle（test_betainc_error_uniform_toward_one），对任何常数缩放按构造不可见的性质被 mpmath 真值直接杀掉；等面积 witness 也对 canonical_voronoi_angle 与 62.5444 字面量对账，且容差由估计器自身 5σ 派生，而非对自身输出标定。",
+    "basis": "判据：`sed -n '1717,1800p' tests/test_sphere.py`（mpmath.betainc(...,0,x,regularized=True) 真值对比）；`sed -n '869,910p' tests/test_sphere.py`（容差 `_VORONOI_MC_WITNESS_TOL_DEG = 13.7 × _VORONOI_MC_5SIGMA_DEG`）。"
+  },
+  "topic1-A|AC-48|0": {
+    "verdict_after": "PARTIALLY_REAL",
+    "severity_after": "MEDIUM",
+    "note": "「被不存在的 theta_conv(d_c) 阈值门控」这一半已不成立（HEAD 全仓 theta_conv 零命中，门控改为面积条件 ∀i: A_i<0.5，由 test_voronoi_angle_precondition_is_area_below_half 以解析闭式守护）；但「单向性在测试层只有方向约束、无幅度约束」这一半仍成立——test_voronoi_angle_one_sided_gap 至今只断言 gap_deg >= 0.0，未对幅度设任何界。",
+    "basis": "判据：`grep -rn \"theta_conv\" src tests openspec/specs` → 0 命中；`sed -n '943,982p' tests/test_sphere.py`（唯一断言为 `assert gap_deg >= 0.0`，docstring 自陈「guarded here as a direction check」）。"
+  },
+  "topic1-A|AC-49|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "门禁清单已含 change 级严格校验：HEAD 的 scripts/run_gates.py --change <name> 会执行 `openspec validate <name> --type change --strict`（与故意不带 --strict 的 --specs 那条路径明确区分，脚本 docstring 即以 AC-49 命名此缺口），无 delta 且无 skip_specs 的非法制品不再能走到 100% 完成。",
+    "basis": "判据：`sed -n '793,806p' scripts/run_gates.py`（change 级 strict validate 分支）；`sed -n '10,26p' scripts/run_gates.py`（模块 docstring 逐字记 AC-49 与「+ strict-validate that change」）。"
+  },
+  "topic1-A|AC-50|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "「结论反转被驳回」的准确理由已被写进 spec：HEAD wayfinder req-20 的跨 Req 一致性注记明写 `288 / 66_048 ≈ 0.436%` 是相对 FLOPs_Routing 的比值、不是 allowance 的度量，而 0.3% allowance 以 active-core 分母计（`66_336 / 33_554_432 ≈ 0.1977% ≤ 0.3%` 仍成立）——即「量纲错配」这一真理由已固化进真相源。",
+    "basis": "判据：`sed -n '454p' openspec/specs/wayfinder/spec.md`（Cross-req consistency note 全段，含 `288 / 66_048 ≈ 0.436%` 与 active-core 分母复算）。"
+  },
+  "topic1-A|AC-51|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "「残留缺陷在 spec 措辞层」已消解：HEAD wayfinder req-17 的 Layer 2 有显式「Deferral note」，写明 WB = 0.0476 与 > 2.0 阈值仅为 advisory、MVP 未实现、且不以可执行字面量出现在 src/ 与 tests/；main22 的中心断言 router_per_layer == 32_896 仍是裸 ==。两条 finding 的 violates 归因错误与残留 spec 措辞问题都已落地。",
+    "basis": "判据：`sed -n '381p' openspec/specs/wayfinder/spec.md`（Deferral note (Layer 2) 全段）；判据命令 `grep -rn 0.0476 src tests` → 唯一命中 tests/test_schedule.py:135 的 docstring（该 docstring 正是在声明「neither appears」），src/ 0 命中；`sed -n '102p' tests/test_config.py` → `assert router_per_layer == 32_896`。"
+  },
+  "topic1-A|AC-52|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "req-17 的 MAC 闭式已改正：HEAD wayfinder req-17 正文写 `33_168 MACs = 66_336 FLOPs`（~1.22%），并逐字记录旧值 33_040 MACs = 66_080 FLOPs / ~0.83% 漏算第 (3) 步 cross-head mean；skeleton req-7 的 Scenario 同步为四项闭式 32_896+128+128+16 = 33_168，spec 与自身正文不再互斥。",
+    "basis": "判据：`sed -n '405p' openspec/specs/wayfinder/spec.md`；`sed -n '174p' openspec/specs/decompmoe-skeleton/spec.md`；`grep -n \"33_040\\|66_080\" openspec/specs/*/spec.md` → 仅 wayfinder req-17 作为「已更正的旧值」出现。"
+  },
+  "topic1-A|AC-53|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "req-11 的 W^O 排除句已消解：HEAD assumption 4 明写「W^O is NOT excluded: it is included in P_attn/layer = 4 · d_model² (Q/K/V/O)」，并给出反证（若排除则 448_135_680，与闭式 452_329_984 相差 4_194_304 参数 / 0.9273%）；同款句子在 skeleton spec 中亦已更正，三者不再可能同时为真。",
+    "basis": "判据：`sed -n '273p' openspec/specs/wayfinder/spec.md`（assumption 4 全句与排除情形的数值反证）。"
+  },
+  "topic1-A|AC-54|0": {
+    "verdict_after": "FIXED_BY_COMMIT",
+    "severity_after": "MEDIUM",
+    "note": "「三处『Req 10』反链指向已被改写的 Requirement」已消解：HEAD 三份 spec 中 `Req 10` 字面量零命中，pin 态 wayfinder 的两处（Mixtral 记账保证、前向公式）已改指 Req 21 No Shared Expert，skeleton 的第三处同步更正，不再存在「形式引用指向已改写 Requirement」的失效模式。",
+    "basis": "判据：`grep -rn \"Req 10\" openspec/specs/*/spec.md` → 0 命中；`git show 6593a06:openspec/specs/wayfinder/spec.md | grep -n \"Req 10\"` → 2 处（L183 Mixtral 记账、L719 前向公式），现均为 Req 21；`sed -n '205p;844p' openspec/specs/wayfinder/spec.md`。"
+  }
+}

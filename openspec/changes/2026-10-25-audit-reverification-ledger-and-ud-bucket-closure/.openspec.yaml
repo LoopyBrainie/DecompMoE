@@ -1,0 +1,26 @@
+schema: spec-driven
+created: 2026-10-25
+# This change records the HEAD re-verification of the audit ledgers and the
+# closure of the A-8 user-decision bucket.  It edits no requirement, so it
+# declares no spec delta -- which also makes it structurally incapable of the
+# archive-time anchor loss that affects delta-carrying changes (see
+# governance req-gov-10 and the D7 note in
+# archive/2026-10-02-remeasure-and-reverdict-a1-a2-after-integrator-fix).
+#
+# Shape precedent:
+#   archive/2026-10-18-correct-audit-ledger-claim-drift-fix015-032-035
+#   archive/2026-10-02-remeasure-and-reverdict-a1-a2-after-integrator-fix
+# same "audit-ledger claim is not reproducible at HEAD" defect class, same
+# skip_specs justification.
+#
+# The difference from those two: their subject was a gitignored ledger tree
+# whose correction could only be recorded in tracked evidence.  Here the
+# subject is BOTH ledgers (the two lists under
+# .audit/wayfinder-opsx-code-review/lists/ and
+# .audit/gradual-review-2026-10-07/lists/), and their 正文 is pinned by an
+# archived verifier (archive/2026-10-03-fix-a6-artifact-fidelity-round-2/
+# evidence/verify_artifacts.py asserts exactly 5 `## Errata` sections, 108
+# `基线` declarations and the 23/72/13 tally).  Therefore this change does
+# not touch those files at all: the re-verification lands in tracked
+# evidence/ next to this manifest.
+skip_specs: true

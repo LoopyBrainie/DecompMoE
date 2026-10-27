@@ -1,0 +1,198 @@
+{
+  "method": "分层抽样：覆盖全部 (清单 × 裁决类) 组合，再按清单补齐至每份 ≥6 条",
+  "n": 24,
+  "rows": [
+    {
+      "disposition": "NO_ACTION",
+      "id": "AC-01",
+      "key": "topic1-A|AC-01|0",
+      "ledger": "topic1-A",
+      "severity_after": "CRITICAL",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "AC-01",
+      "key": "topic1-A|AC-01|1",
+      "ledger": "topic1-A",
+      "severity_after": "",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "OPENSPEC_CHANGE",
+      "id": "AC-02",
+      "key": "topic1-A|AC-02|0",
+      "ledger": "topic1-A",
+      "severity_after": "MAJOR",
+      "verdict_after": "PARTIALLY_REAL"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "AC-03",
+      "key": "topic1-A|AC-03|0",
+      "ledger": "topic1-A",
+      "severity_after": "CRITICAL",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "AC-04",
+      "key": "topic1-A|AC-04|0",
+      "ledger": "topic1-A",
+      "severity_after": "CRITICAL",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "OPENSPEC_CHANGE",
+      "id": "AC-21",
+      "key": "topic1-A|AC-21|0",
+      "ledger": "topic1-A",
+      "severity_after": "MAJOR",
+      "verdict_after": "STILL_REAL"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "DF-01",
+      "key": "topic1-B|DF-01|0",
+      "ledger": "topic1-B",
+      "severity_after": "MAJOR",
+      "verdict_after": "UNVERIFIABLE"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "DF-02",
+      "key": "topic1-B|DF-02|0",
+      "ledger": "topic1-B",
+      "severity_after": "MEDIUM",
+      "verdict_after": "UNVERIFIABLE"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "DF-03",
+      "key": "topic1-B|DF-03|0",
+      "ledger": "topic1-B",
+      "severity_after": "MEDIUM",
+      "verdict_after": "UNVERIFIABLE"
+    },
+    {
+      "disposition": "DIRECT_FIX",
+      "id": "DF-07",
+      "key": "topic1-B|DF-07|0",
+      "ledger": "topic1-B",
+      "severity_after": "MINOR",
+      "verdict_after": "PARTIALLY_REAL"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "DF-08",
+      "key": "topic1-B|DF-08|0",
+      "ledger": "topic1-B",
+      "severity_after": "MINOR",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "USER_DECISION",
+      "id": "UD-01",
+      "key": "topic1-B|UD-01|0",
+      "ledger": "topic1-B",
+      "severity_after": "MAJOR",
+      "verdict_after": "STILL_REAL"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "FIX-001",
+      "key": "topic2-A|FIX-001|0",
+      "ledger": "topic2-A",
+      "severity_after": "CRITICAL",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "FIX-006",
+      "key": "topic2-A|FIX-006|0",
+      "ledger": "topic2-A",
+      "severity_after": "MAJOR",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "FIX-007",
+      "key": "topic2-A|FIX-007|0",
+      "ledger": "topic2-A",
+      "severity_after": "MAJOR",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "OPENSPEC_CHANGE",
+      "id": "FIX-020",
+      "key": "topic2-A|FIX-020|0",
+      "ledger": "topic2-A",
+      "severity_after": "MAJOR",
+      "verdict_after": "PARTIALLY_REAL"
+    },
+    {
+      "disposition": "AUDIT_LEDGER",
+      "id": "FIX-029",
+      "key": "topic2-A|FIX-029|0",
+      "ledger": "topic2-A",
+      "severity_after": "MAJOR",
+      "verdict_after": "STILL_REAL"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "FIX-034",
+      "key": "topic2-A|FIX-034|0",
+      "ledger": "topic2-A",
+      "severity_after": "MINOR",
+      "verdict_after": "NEVER_EXISTED"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "ARC-002",
+      "key": "topic2-B|ARC-002|0",
+      "ledger": "topic2-B",
+      "severity_after": "MINOR",
+      "verdict_after": "MOVED"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "FIX-002",
+      "key": "topic2-B|FIX-002|0",
+      "ledger": "topic2-B",
+      "severity_after": "MAJOR",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "DIRECT_FIX",
+      "id": "FIX-003",
+      "key": "topic2-B|FIX-003|0",
+      "ledger": "topic2-B",
+      "severity_after": "MAJOR",
+      "verdict_after": "PARTIALLY_REAL"
+    },
+    {
+      "disposition": "NO_ACTION",
+      "id": "FIX-004",
+      "key": "topic2-B|FIX-004|0",
+      "ledger": "topic2-B",
+      "severity_after": "MAJOR",
+      "verdict_after": "FIXED_BY_COMMIT"
+    },
+    {
+      "disposition": "DIRECT_FIX",
+      "id": "FIX-005",
+      "key": "topic2-B|FIX-005|0",
+      "ledger": "topic2-B",
+      "severity_after": "MINOR",
+      "verdict_after": "PARTIALLY_REAL"
+    },
+    {
+      "disposition": "DIRECT_FIX",
+      "id": "FIX-015",
+      "key": "topic2-B|FIX-015|0",
+      "ledger": "topic2-B",
+      "severity_after": "MAJOR",
+      "verdict_after": "STILL_REAL"
+    }
+  ]
+}

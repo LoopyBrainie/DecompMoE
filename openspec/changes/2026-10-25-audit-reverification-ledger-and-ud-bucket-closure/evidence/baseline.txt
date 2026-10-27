@@ -1,0 +1,13 @@
+# 测量点基线 —— change 2026-10-25-audit-reverification-ledger-and-ud-bucket-closure
+# 由下列命令当场产出，逐条可复算（复算命令写在每行末尾的 `#` 注释里）
+
+git rev-parse HEAD        = eda3d4ee37baed0b21eb15d21b2a3bef6abf9aef   # git rev-parse HEAD
+git rev-parse --abbrev-ref HEAD = dev   # git rev-parse --abbrev-ref HEAD
+git rev-list --count dev = 330   # git rev-list --count dev
+git status --porcelain 行数 = 2   # git status --porcelain | wc -l
+git tag 条目数            = 0   # git tag | wc -l
+git merge-base main dev   =  (exit=1)   # git merge-base main dev
+
+# git status --porcelain 原始输出：
+#   ?? openspec/changes/2026-10-25-add-ticket-drift-guard/
+#   ?? openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/

@@ -1,0 +1,18 @@
+# The files in this directory are BYTE-EXACT snapshots of the audit ledgers
+# under `.audit/` (which `.gitignore:37` excludes from version control).
+#
+# They must NOT be line-ending normalized. The repository's root
+# `.gitattributes` carries `*.md text eol=lf`, which would rewrite the CRLF
+# line endings of `topic2-opsx-changes.md` on check-in and silently break the
+# very proof this directory exists for: `SHA256SUMS.txt` records the sha256 of
+# the bytes that equal the source files, and a normalized blob would fail
+# `sha256sum -c` after checkout — i.e. the snapshot would stop being evidence
+# of what the audit actually said.
+#
+# `-text` marks the whole directory as "do not convert": git stores and
+# restores the bytes verbatim, so the sha256 recorded in `SHA256SUMS.txt`
+# keeps verifying on any machine, with any core.autocrlf setting.
+#
+# Verify after checkout:
+#   sha256sum -c evidence/inputs/SHA256SUMS.txt
+* -text

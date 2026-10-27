@@ -1,0 +1,1393 @@
+{
+ "items": [
+  {
+   "ref": "FIX-001",
+   "bucket": "opsx-change",
+   "location": "tests/ 下 49 处 torch.allclose( 调用（含 tests/test_extraction.py:461,510,540 等 atol=1e-12 处）；tests/ 中 0 处传 rtol=；另 5 处完全不给容差：tests/test_extraction.py:566,598、tests/test_extraction_phase.py:107,241、tests/test_gating.py:45；对照 src/decompmoe/sphere.py:514（全仓唯一显式 rtol=0.0）",
+   "artifact": "tests/**；openspec/specs/governance/spec.md req-gov-1；.audit/DecompMoE-逐级review.md:40,214-218",
+   "problem": "49 处 allclose 全部省略 rtol。torch.allclose 的隐式默认 rtol=1e-05 使绝对允许量随被比较张量的量级线性放大，因此这 49 条比较的通过条件中含有一个从未被任何人选择过的相对项。",
+   "analysis": "危害性质是「默认值危害」，与 F-08 的「阈值推导危害」是两条不同规则，报告把二者并称为「恰好从同一条缝漏过」不成立（详见 FIX-020）。严重性取决于被保护的量与阈值之比：在 tests/test_extraction.py:461,510,540（atol=1e-12）上，实测漂移 1.1920928955078125e-07 恰好落在默认 rtol 的放行区间内，故该处默认 rtol 直接决定测试是否失明；在量级为 1 附近的量上影响可忽略。本项与 CFL-005 相互制约：报告「全仓」的表述因 src/decompmoe/sphere.py:514 而字面为假，但 tests/ 侧的 49/0 计数独立成立。",
+   "evidence": "@dde0e1d 本轮复算：git show HEAD:tests/*.py → allclose( 计 49、allclose(…rtol 计 0；src/decompmoe/sphere.py:514 逐字为 torch.allclose(norms, torch.ones_like(norms), atol=1e-6, rtol=0.0)。B5-gates §4 B-1 记录三次关闭史：2026-09-04 spec-math-audit 判为 gold-standard、2026-10-03 记为 F-9 MEDIUM、2026-10-07 记为 F-01 CRITICAL；lists/opsx-changes.md:2023-2027 记录 owner 曾预先裁定修法并推迟，同时标注 F-9 阻塞归档前置条件。",
+   "severity": "CRITICAL",
+   "crossrefs": [
+    "CFL-005",
+    "CFL-010",
+    "FIX-020",
+    "FIX-003",
+    "FIX-029"
+   ],
+   "source_ledger": "A3, A4, A5, B4, B5a, B5"
+  },
+  {
+   "ref": "FIX-002",
+   "bucket": "direct-fix",
+   "location": "tests/test_distance.py:50、tests/test_distance.py:62-74、tests/test_distance.py:104（distance.logit 的全部求值点）；tests/test_beta.py:175-196（内联式 test_logit_range）；tests/test_beta.py:198,223,305（额外三条内联）",
+   "artifact": "tests/test_distance.py；tests/test_beta.py；src/decompmoe/distance.py:33",
+   "problem": "把 src/decompmoe/distance.py:33 的 beta * (inner - 1.0) 翻转为 beta * (1.0 - inner) 后，493 个测试仍 493 passed / 1 skipped，与基线逐条相同。全仓 distance.logit 仅 2 处求值，均落在 inner = 1 这一两种写法给出同一结果的退化点上；test_distance.py:78 的梯度断言只比较范数，而范数在两种实现下都是 |β|。",
+   "analysis": "这是本轮唯一机理完全闭合的判别力缺陷：阳性对照变异（另处改动）被 test_distance.py::test_logit_zero_at_aligned 抓住，证明 harness 有能力检出该文件的改动，故「存活」是真实盲区而非测试整体失效。结构上有 7 条测试对该符号翻转免疫（4 条直接以 distance 为主语或触及 logit 语义，另 3 条在 test_beta.py 内联同样公式）。报告只指出 test_logit_range 一条失明，实测是整个 logit 测试族均无判别力——即符号是 src/decompmoe/distance.py 的可观测契约，却无任何测试对它取值。",
+   "evidence": "@dde0e1d 三次运行：A4-mutate 的 control_run.txt = 493 passed 1 skipped；mutant_run.txt（符号翻转）= 493 passed 1 skipped；sentinel_run.txt（另一处变异）= 1 failed 492 passed。B4-code §4 以 M1 = beta*(1.0−inner) 复跑得 3 failed / 490 passed，与基线逐条相同（捕获数 0）；M2 sentinel = 1 red。影子归因用两个避开退化点的探针：行为探针 logit(e₁, −e₁, β=4.0) 得 −8.0 vs +8.0，梯度探针 dlogit/dC 在 C = c = e₁ 处得 +[4,0] vs −[4,0]。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-001"
+   ],
+   "source_ledger": "A4, B4"
+  },
+  {
+   "ref": "FIX-003",
+   "bucket": "direct-fix",
+   "location": "tests/test_extraction.py:496-544（def 恰在 496 行；夹具 L523 X = torch.zeros(T, d_c)）；tests/test_extraction.py:438（test_empty_cell_preserves_centroid）；tests/test_extraction_phase.py:169（test_empty_cell_falls_back_to_the_previous_centroid）；对照 src/decompmoe/extraction.py:171（use_old = norm < 1e-9）与 :189 的 atol=1e-6",
+   "artifact": "tests/test_extraction.py；tests/test_extraction_phase.py；src/decompmoe/extraction.py",
+   "problem": "三个测试的 docstring 都声称守护近零 / 空胞语义，但两个空胞守卫测试在删除守卫、用 spec 明令禁止的 clamp_min(1e-6) 作分母这两个变异下均保持绿色；近零分支测试的零张量夹具使被守护分支永不进入。",
+   "analysis": "空胞守卫两测试的失明有解析证明：守卫生效时 candidate = α·c + (1−α)·c = c，守卫移除时 candidate = α·c，两者经 normalize 都得 c/‖c‖，对任意 α∈(0,1) 与任意 c 范数恒等；12 种配置下守卫 ON/OFF 的最大分歧为 1.192e-07，低于 :189 的 atol=1e-6。tests/test_extraction.py:461 虽写 atol=1e-12，但只检查第 0 行（非空专家），根本没有采样被守护的行。报告把机理表述为「变绿只因尺度不变性」——尺度不变性确为机制，但 torch.equal(normalize(0.9·c₀), c₀) 实测为 False（差 1.192e-07），故是尺度不变性与默认 rtol=1e-05 两个缺陷栈叠才使测试为绿。严重性因此高于报告的「容差掩盖」刻画：观测量在当前夹具下不可观测，而非仅被容差放宽。",
+   "evidence": "@dde0e1d：猴补丁抓 torch.nn.functional.normalize 在 extraction.py:173 的唯一调用点，按 extraction.py:171 的判据重推，抓到张量与重推值 torch.equal → True（探针无侵入，493 测试在探针下全绿）。实测 n_i=[4,4,0,0]、‖mean_n‖=0、‖candidate‖=[0.900000095367, 0.899999976158, 1.0, 0.999999940395]、use_old 全 False，与报告逐位吻合；漂移实测 1.1920928955078125e-07。变异 M1（删 torch.where(n_i>0, mean_n, centroids)）与 M3（clamp_min(1e-6)）下两个测试均绿。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-001",
+    "FIX-005"
+   ],
+   "source_ledger": "A3, A4"
+  },
+  {
+   "ref": "FIX-004",
+   "bucket": "direct-fix",
+   "location": "src/decompmoe/extraction.py:171-176（EMA 分支的 use_old 判据）；测试侧唯一两个真触发测试 tests/test_extraction.py:547 与 tests/test_extraction_phase.py:616 触发的都是 extraction.py:188 的 Phase-4 另一分支",
+   "artifact": "src/decompmoe/extraction.py；tests/test_extraction.py；tests/test_extraction_phase.py",
+   "problem": "EMA 分支的近零回退在全量测试中零覆盖；对唯一自由参数做 200 万点扫描后其可达最小范数仍高于 1e-9 阈值约 37 倍，即该分支在 float32 实现下近乎不可达。",
+   "analysis": "报告未捕获这一条。证据分两层：插桩全量 493 个测试，记录每次 CentroidDriver.step 调用，EMA_090/095/099 三相共 1012 次调用触发 0 次，candidate 范数最小仅 0.707491，比阈值高 7.07e8 倍；可达性分析显示根因是 masked-mean 缩放 s 的残差量级（1 − 0.90 在 binary64 下为 0.09999999999999998，0.9 不可表示，0.9c + 0.1(−9c) 残留 O(1e-8)），而 Phase-4 分支用「同值减两次」可精确抵消，故两分支在数值可达性上不等价。后果是该分支的语义在当前实现与当前测试下均无任何执行覆盖——既无测试触及，也几乎无法被测试触及。",
+   "evidence": "@dde0e1d：pytest 插件插桩全量 493 测试，EMA_090 = 1007 次调用 / 0 次 near-zero 触发，EMA_095 = 2 / 0，EMA_099 = 3 / 0，PROJECTED_SGD = 6 / 2（10 个测试、1012 次 EMA 调用、触发 0）。对缩放 s 的 200 万点扫描，最优 ‖candidate‖ = 3.725290e-08，仍高于 1e-9 约 37 倍。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-003",
+    "FIX-005"
+   ],
+   "source_ledger": "A3"
+  },
+  {
+   "ref": "FIX-005",
+   "bucket": "direct-fix",
+   "location": "tests/test_extraction_phase.py:616（test_phase_4_sgd_near_zero_candidate_fallback）",
+   "artifact": "tests/test_extraction_phase.py",
+   "problem": "该测试触发其声称守护的分支，靠的是 grad[0] = centroids[0]/1e-2 使 candidate[0] = centroids[0] − 1e-2·(centroids[0]/1e-2) 这一数据依赖的精确抵消；20 万次随机单位向心抽样中仅 31.39% 落在 ‖candidate‖ < 1e-9 以下，换 torch.manual_seed 后有约 69% 概率不再触发。",
+   "analysis": "对照 tests/test_extraction.py:547 用 centroids[2] = 0.0 构造性精确抵消，本测试的抵消是浮点巧合而非结构性保证，故其守护力随输入分布变化而静默消失，且消失时不会有任何失败信号——分支未被进入与分支行为正确在断言层面不可区分。",
+   "evidence": "@dde0e1d：seed 0 下插桩 norms = [0.0, 1.0, 0.999999940395, 1.0]，分支确实触发；20 万次随机单位向心抽样中 31.39% 落入阈值以下；换 seed 约 69% 概率不触发。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-003",
+    "FIX-004"
+   ],
+   "source_ledger": "A3"
+  },
+  {
+   "ref": "FIX-006",
+   "bucket": "opsx-change",
+   "location": "src/decompmoe/metrics.py:152-153（全死时返回模块级哨兵 _ZERO）；openspec/specs/wayfinder/spec.md:479（req-20 SP_i 行的 MUST NOT be reported as 0）与 :496-498（Scenario「Dead-expert SP is undefined」，措辞为 e.g. … or omitted 的候选项）；openspec/specs/decompmoe-skeleton/spec.md:573（req-22 给出 SP ∈ [−1,1]）与 :610-613；tests/test_metrics.py 共 5 个 SP 测试（:370,:382,:396,:412,:422）",
+   "artifact": "src/decompmoe/metrics.py；openspec/specs/wayfinder/spec.md；openspec/specs/decompmoe-skeleton/spec.md；tests/test_metrics.py",
+   "problem": "全体专家皆死时 SP 返回 0.0，与一个合法的活测量 SP = 0.0 在位层面完全相同（torch.equal 为 True，两者 repr 同为 'tensor(0.)'）；唯一可区分点是对象身份 live is _ZERO，而那是哨兵的实现细节，任何日志、序列化或下游比较都区分不了。",
+   "analysis": "MUST NOT 确实存在于 spec，报告对内容的判定正确，但其引用形态有两处偏差：一是 MUST NOT 与 NaN 建议相隔 19 行而非同一行，且 NaN 建议是 e.g. 候选项而非强制；二是 wayfinder req-20 未给 SP 的数值范围，0.0 落在 skeleton req-22 给出的 [−1,1] 内，故「0.0 违规」的路径并不直接成立，真正的缺陷是「全死」与「活测量恰为 0」在输出层不可区分。spec 侧另有一处空白：wayfinder/spec.md:496 的 Scenario 只规定单个死专家的行为，从未规定全体皆死时聚合 SP 的行为。测试侧未覆盖全死路径、MUST NOT 这条 Requirement 与 C_t.numel()==0 路径；5 次 SP 调用 = 4 次无死亡 + 1 次部分死亡，全死 0 次；test_sp_range_containment 结构上不可能抓到，因为 0.0 满足 −1−1e-6 ≤ SP ≤ 1+1e-6。诚实限定：20000 组随机活配置中落在 |SP| ≤ 1e-8 的有 0 组，故「不可区分」成立而「常见」不成立——真实测量取到 0.0 需对抗式构造。",
+   "evidence": "@dde0e1d 决定性构造：d_c=2，centroids [[1,0],[0,1]]，signatures [[0.6,0.8],[−0.6,0.8],[0.8,0.6],[0.8,−0.6]]，assignments [0,0,1,1]；两专家均存活（‖T₀‖₁=‖T₁‖₁=2），每 token 对齐度 ±0.6 精确抵消（IEEE-754 保证 0.6f + (−0.6f) == 0.0），四个签名 ‖C_t‖ 精确为 1.0，SP₀ = SP₁ = 0.0。测试覆盖经全套插桩：5 次 SP 调用中全死 0 次。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "ARC-005"
+   ],
+   "source_ledger": "A3, B3"
+  },
+  {
+   "ref": "FIX-007",
+   "bucket": "opsx-change",
+   "location": "openspec/specs/wayfinder/spec.md:778（req-30「Phase 2 β Box Equality」同节内）",
+   "artifact": "openspec/specs/wayfinder/spec.md req-30；.audit/DecompMoE-逐级review.md:224",
+   "problem": "该行同时含三个缺陷：(a) 断言界 ‖∂logit/∂C‖₂ = β‖c‖₂ 必须在 c ⟂ C 处取到，而该范数与夹角无关，正交只是充分见证而非必要条件；(b) 给出的推导式 ∂logit/∂C = β · c / ‖C‖ 在 ‖C‖ = 2 处给出 16 而 autograd 给出 32，即离球面即错；(c) 在 sigmoid 参数化下 0.1 + 31.9σ(γ) 对一切有限 γ 严格小于 32，故 32 是上确界而非最大值，MUST be attained 的措辞依坐标系而定。",
+   "analysis": "三个子缺陷在同一行、同一 Requirement 内，(a) 与 (c) 是机理与量词描述，(b) 是写法缺陷。(b) 在定义域内（‖C‖ = 1）恒等因而不显形，只有在离开球面时暴露，故它是潜伏型而非显性错误。报告同样把「在正交处取到」当作机理陈述并沿用，构成 report 侧与 spec 侧的同源表述（见 CFL-006 的同类归属问题）。同一行还引用 Req 7 的第二条界 |∂logit/∂γ| ≤ 15.95——该界实测正确（见 ARC-009 所引），故本项不涉及 γ 侧。",
+   "evidence": "@dde0e1d：autograd 对 β ∈ {0.1,1,16.05,32} × d_c ∈ {2,3,16,64} 复算，‖∂logit/∂C‖₂ = β‖c‖₂ = β 在 0°–180° 每个角度都成立；‖C‖=2 处 autograd 给 32.0 而公式给 16.0；β=32 时环境范数处处为 32，但 float64 中需 γ ≳ 36.7368 处 σ 饱和到 1.0 才取到。tests/ 中 10 处 autograd.grad 调用无一以 c_i 或质心为求导变量，故 c_i 侧零覆盖。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-006"
+   ],
+   "source_ledger": "A2, B3"
+  },
+  {
+   "ref": "FIX-008",
+   "bucket": "direct-fix",
+   "location": "scripts/lint_pointer_detector.py:345",
+   "artifact": "scripts/lint_pointer_detector.py",
+   "status": "UNVERIFIABLE",
+   "problem": "该行把 POSIX 风格相对路径 rel 用 rel.replace(\"/\", \"\\\\\") 拼进 Path，随后 read_text。在 POSIX 上路径分隔符 \\\\ 不是分隔符，整串被当作单个文件名，该文件必然不存在。缺陷自 34b445a 起逐字未变。",
+   "analysis": "影响面大于报告所述：报告称「第 6 节及以后的检查从未运行」，实测更严重——崩溃发生在第 5 节内部，使第 5 节的部分检查在 POSIX 上要么空转通过要么成为唯一目击者（见 FIX-010 的执行序）。缺陷本身在 HEAD 存活是可验证事实；但 POSIX 上的实际退出码与 traceback 原文在本轮无法取得（Windows 环境），故本项的运行时后果保持 UNVERIFIABLE。",
+   "evidence": "@dde0e1d 静态：git log 34b445a..HEAD -- scripts/lint_pointer_detector.py 为 0 commit，git diff HEAD -- 该文件为空；L345 逐字为 txt = (REPO / rel.replace(\"/\", \"\\\\\")).read_text(encoding=\"utf-8\")（本轮经 git show HEAD: 复核确认）。失败为确定性的而非概率性的：git ls-tree -r --name-only HEAD 共 786 条，名字含反斜杠者 0 条。缺失的 POSIX 证据（声明保留 UNVERIFIABLE）：Linux/CI 上 run_gates.py 的真实退出码、崩溃后 stdout 尾部、任何 POSIX 文件系统上的 traceback 原文；Windows 上无法构造该路径（NTFS 以 \\\\ 作分隔符，会 OSError [Errno 2]），故只能以 PurePosixPath.parts 论证。",
+   "severity": "CRITICAL",
+   "crossrefs": [
+    "FIX-009",
+    "FIX-010",
+    "CTX-010"
+   ],
+   "source_ledger": "A7, A8, B4"
+  },
+  {
+   "ref": "FIX-009",
+   "bucket": "direct-fix",
+   "location": "scripts/pointer_scan.py:832-841（scan() 内 p = root / rel.replace(\"/\", \"\\\\\")，其后 if not p.exists(): continue）",
+   "artifact": "scripts/pointer_scan.py",
+   "status": "UNVERIFIABLE",
+   "problem": "与 FIX-008 同病但表现相反：同样的路径拼接之后紧跟 exists() 静默跳过，于是在 POSIX 上 scan() 不崩溃而是静默返回空列表。",
+   "analysis": "这一处把 FIX-008 的「响亮崩溃」变成「静默空转」，是本轮因果链被重排的根因：崩溃之前，第 5 节的两条相反检查已在无任何文件被读取的情况下被判定。实测送进循环的 80 个 tracked files 中实际读取 0 个、被 exists() 静默跳过 80 个、scan() 返回 []。报告称「唯一缺陷在 lint 文件里」被证伪：缺陷同时存在于门禁编排层。",
+   "evidence": "@dde0e1d 静态复核（本轮 git show HEAD:scripts/pointer_scan.py 逐行确认）：scan() 循环内为 p = root / rel.replace(\"/\", \"\\\\\")；if not p.exists(): continue。POSIX 行为由结构论证——实测送入 80 个 tracked files、读取 0 个、跳过 80 个、返回 []（80 = len(tracked_files(REPO))）。同样保留 UNVERIFIABLE：POSIX 上 scan() 静默返回空后的完整 stdout 尾部未取得。",
+   "severity": "CRITICAL",
+   "crossrefs": [
+    "FIX-008",
+    "FIX-010"
+   ],
+   "source_ledger": "A8"
+  },
+  {
+   "ref": "FIX-010",
+   "bucket": "direct-fix",
+   "location": "scripts/lint_pointer_detector.py:322（check len(live_actionable) == 0）与 :336（check len(live) > 0）",
+   "artifact": "scripts/lint_pointer_detector.py；.audit/DecompMoE-逐级review.md:388,390",
+   "problem": "两条检查测的不是同一个量：:336 测 len(live)（含 historical），:322 测 len(live_actionable)。两约束联立等价于 historical ≥ 1，因此报告所称「设计上永远无法成立」不成立。报告把 live 误读为 live_actionable，该误读在 34b445a 的 baseline 上即已成立，不是时效问题。",
+   "analysis": "报告的因果断言「run_gates.py 永远红」被 HEAD 实测证伪（Windows 上 exit 0，493 passed）；该断言在 baseline 当时为红，是因为当时 historical 站点恰为 0，属树状态而非设计后果。缺陷因此是潜伏而非触发：门禁今天同时通过「零 actionable」与「≥1 站点」两条，只因历史站点重新出现。执行序上更严重的一点是，在 POSIX 上 :322 会**空转通过**——检测器一个文件都没读，却报「产品树干净」，而 :336 是唯一目击者。若按报告 §9 的方向处理 :336，POSIX 上的响亮失败会被替换为 :322 的静默假绿。第 4 节用 scan_commit()、第 6 节用 tracked_files()，两者都跨平台且不经过 scan()，故都无法观测该破损。",
+   "evidence": "@dde0e1d 实测：section 5 @ HEAD 完整输出为 sites=5 actionable=0 historical=5 files=3，四条 PASS；5 个站点全部为 historical。第 4 节实测 sites=224 actionable=209 historical=15 files=24，与 Windows 逐位相同。报告 :388/:390 的「永远无法成立」/「永远红」断言与该输出冲突。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-008",
+    "FIX-009"
+   ],
+   "source_ledger": "A7, A8"
+  },
+  {
+   "ref": "FIX-011",
+   "bucket": "user-decision",
+   "location": "CLAUDE.md:32（承诺「另跑 openspec validate --specs --strict」）对照 scripts/run_gates.py:779；run_gates.py:757-777 为省略的 21 行论证；run_gates.py:794 的 change 级检查仍保留 --strict",
+   "artifact": "CLAUDE.md §3；scripts/run_gates.py",
+   "problem": "在决定归档前置条件的那一个 flag 上，实现与文档分歧：文档承诺 --strict，实现实际调用不带 --strict。门禁的绿是真的，但它证明的不是 §3 声称它证明的东西。",
+   "analysis": "省略是有据可查的深思熟虑而非疏忽——757-777 行给出 21 行论证：--strict 把 WARNING 升为失败，而本树唯一 WARNING 类是 58 个 REQUIREMENT_TOO_LONG，且 openspec 对 MODIFIED requirement 刻意不强制该规则。CLAUDE.md 从未同步该论证，而 §2 自称治理 Requirement 的起源、§3 自称归档门禁的权威陈述，故缺陷是「有据可查的检查弱化 vs 过期的公开契约」。需要人来裁决的是哪一侧是权威，故归 user-decision 而非 direct-fix：两侧都不是事实错误，分歧只在契约与实现的取舍。严重性取决于读者：按 CLAUDE.md §3 的字面理解门禁覆盖面会高估。",
+   "evidence": "@dde0e1d 本轮复跑：openspec validate --specs --strict → exit 1，Totals 0 passed / 3 failed；openspec validate --specs → exit 0，Totals 3 passed / 0 failed；python scripts/run_gates.py → exit 0，GATE OK。58 条 [WARNING] 在两种口径下拆分完全相同（skeleton 17 / governance 11 / wayfinder 30），[ERROR] 皆 0，两向 delta 皆空——即 --strict 不发现新问题，只是把既有 WARNING 提升为失败。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CTX-002"
+   ],
+   "source_ledger": "A5, B5"
+  },
+  {
+   "ref": "FIX-012",
+   "bucket": "direct-fix",
+   "location": "scripts/lint_no_dead_defensive.py:37-51（三条 PATTERNS，全部硬编码 arity = 2）、:61（JUSTIFIED_EXEMPTIONS = []）、:69（SRC_DIR.glob(\"*.py\") 非递归且从不扫 tests/）；唯一未覆盖的实例在 src/decompmoe/schedule.py:48-51",
+   "artifact": "scripts/lint_no_dead_defensive.py；src/decompmoe/schedule.py",
+   "problem": "该 lint 今日 exit 0 且输出 OK (no anti-patterns found)，但全仓唯一的 try/except 死防御实例对它的三条正则逐条无匹配：三条 PATTERNS 全部写作 except \\s*\\( <恰好两个异常名> \\s*\\) ，而 schedule.py:50 的 except (TypeError, ValueError, OverflowError) 有三个名字且 ValueError 后是逗号。",
+   "analysis": "该 lint 的绿由「无匹配」产生，而非由「无该反模式」产生——这是本轮与 FIX-010 同构的一类失效：空转的绿灯。此外三处设计事实彼此未被任何一方声明为差异：作用域非递归（今日递归恰等于 glob 故尚为潜在）、从不扫 tests/、以及 JUSTIFIED_EXEMPTIONS 为空表——后者与 lint_no_line_pointers 明文声明「NO exemption table」的政策相反。全仓唯一的真实死防御实例是用户工作树里 gating.py 那个源码注释自承为 no-op 的 torch.where 包装，属人工发现，该 lint 今日报 OK。",
+   "evidence": "@dde0e1d 静态复核（本轮 git show HEAD:scripts/lint_no_dead_defensive.py 逐行确认）：三条 PATTERNS 分别为 (ValueError, ZeroDivisionError)、(ValueError, RuntimeError)、(TypeError, ValueError)，均硬编码恰好两个名字；:61 为 JUSTIFIED_EXEMPTIONS: list[tuple[str, int, str]] = []；:69 为 SRC_DIR.glob(\"*.py\")。对 schedule.py:50 的 except (TypeError, ValueError, OverflowError) as exc: 实测三条正则全部返回 False。实跑输出 OK (no anti-patterns found)，exit 0。今日 src/decompmoe 下 14 个 .py，递归与非递归计数相同。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-023"
+   ],
+   "source_ledger": "B4, B5"
+  },
+  {
+   "ref": "FIX-013",
+   "bucket": "direct-fix",
+   "location": "scripts/lint_no_line_pointers.py（作用域 SCAN_ROOTS=(:81)、SCAN_SUFFIX=(:82)、正则 RE_ANCHOR:122 / RE_HEADING:123 / RE_REF_HASH:126 / RE_REF_PLAIN:130 / RE_REF_WORD:132 / RE_PATH_CAPABILITY:147）；实跑输出行「unqualified references skipped: 302」",
+   "artifact": "scripts/lint_no_line_pointers.py",
+   "problem": "C4「引用可解析」检查的 310 条引用中有 302 条被计入并跳过，未被判定；该 lint 的 exit 0 因而覆盖不足六分之一的引用可解析性。",
+   "analysis": "该 lint 与 FIX-012 相反——它有意识地在无 spec 可识别时 exit 1（C2/C3/C4 不允许空转通过），但「unqualified」这条逃逸路径本身没有上限与分类，被跳过的 302 条中有多少是真破损，本轮无法判断。这正是 CTX-001 中「未声明测量约定」的一例：一个既非计数也非容差的测量口径（什么算可解析的引用）被声明在代码里却没有被声明在被引用的契约里。",
+   "evidence": "@dde0e1d 实跑：exit 0，输出 35 file(s) scanned, 3 spec(s)；placeholders skipped: 8；unqualified references skipped: 302。本轮复核 git show HEAD:scripts/lint_no_line_pointers.py 确认 :81-82 作用域为 rglob 递归、:97 SELF_TEST_PATTERNS 委托 pointer_scan.SELF_EXCLUDE（无豁免表，政策见 :50-53）。保留 UNVERIFIABLE：被跳过的 302 条 C4 引用是否掩盖真实破损。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CTX-001",
+    "FIX-012"
+   ],
+   "source_ledger": "B5"
+  },
+  {
+   "ref": "FIX-014",
+   "bucket": "direct-fix",
+   "location": "scripts/run_gates.py:815（_run([sys.executable, \"-m\", \"pytest\", \"-q\"])）",
+   "artifact": "scripts/run_gates.py",
+   "problem": "门禁以 sys.executable -m pytest 调用 pytest，继承启动门禁的解释器；用系统 Python 运行同一条命令失败于 No module named pytest（exit 1，GATE FAIL: 1 gate(s)）。因此门禁的绿是解释器的性质，不止是树的性质。",
+   "analysis": "后果是「通过」这一信号不可单独解读：同一棵树、同一 HEAD，在不同解释器下给出相反的门禁结论。这与 run_gates.py 自带的 GATE RESULT INVALID（exit 2，区分「报红」与「不知道」）在语义上相邻，但覆盖的是另一维度——exit 2 处理的是工作树在运行期间移动，本项处理的是解释器在运行前就不是门禁预期的那个。两者都属「结果的成立条件未被记录」，是 CTX-001 的一例变体。",
+   "evidence": "@dde0e1d 实测：仓库 venv 下 python scripts/run_gates.py → exit 0，GATE OK，493 passed 1 skipped；系统 Python 下同一命令 → No module named pytest，exit 1。git show HEAD:scripts/run_gates.py:815 逐字复核为 _run([sys.executable, \"-m\", \"pytest\", \"-q\"])。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CTX-001",
+    "FIX-011"
+   ],
+   "source_ledger": "B5"
+  },
+  {
+   "ref": "FIX-015",
+   "bucket": "direct-fix",
+   "location": "openspec/changes/archive/2026-09-23-07-fix-spec-territory-seeding-phase-0/tasks.md（唯一一处非 UTF-8 的受追踪 blob，offset 32 处非法续字节）",
+   "artifact": "openspec/changes/archive/2026-09-23-07-fix-spec-territory-seeding-phase-0/tasks.md",
+   "problem": "786 个受追踪 blob 中恰有这一个无法 UTF-8 解码：\\xe6\\xae 三字节序列的第三个字节被替换为 0x3F（?），上下文为 b'## \\xc2\\xa7A. wayfinder spec \\xe6\\xae?(2 MODIFIED + 1 ADDED, ...'。任何以 utf-8 严格解码遍历制品的统计都会在该文件上抛错。",
+   "analysis": "该文件是「静默跳过解码失败」这一实现缺陷的唯一受害者，也是审计报告头条数字 24,928 的成因（CFL-001）。它有 15,320 字节、145 个 \\n、零 \\r/\\r\\n、无末尾换行、splitlines 得 146 行。任何以「能读出来」为前提的计数在此静默丢弃 146 行，而丢弃不产生任何错误信号。本轮用 PowerShell 的 Measure-Object 读取同一 blob 亦见字符数 13,825 ≠ 字节数 15,320，即不同工具对该文件给出不同的行/字符数而都不报错——这是该缺陷跨工具传播的直接演示。",
+   "evidence": "@dde0e1d：git cat-file blob HEAD:openspec/changes/archive/2026-09-23-07-fix-spec-territory-seeding-phase-0/tasks.md；B2 普查 786 个受追踪 blob 中恰有 1 个无法 UTF-8 解码；本轮经 PowerShell 复读同一 blob 得 13,825 字符（B2 测得 15,320 字节），差值与损坏区段一致。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-001",
+    "CTX-001"
+   ],
+   "source_ledger": "B2, ADJUDICATION"
+  },
+  {
+   "ref": "FIX-016",
+   "bucket": "direct-fix",
+   "location": "src/decompmoe/metrics.py:73-75（注释「req-1 pins the public surface at the 75-name union, so … push it to 76」）；对照 src/decompmoe/__init__.py:13-14 与 tests/test_a3_contract_alignment.py:38-62",
+   "artifact": "src/decompmoe/metrics.py",
+   "problem": "metrics.py:73 的 75 是全仓唯一残留的过期数字：34b445a 时 __init__.py 的 76 才是代码真值，陈旧的是 metrics.py 的 75；HEAD 上 spec 追平代码后，方向反转，metrics.py:73 成为唯一未随 spec 更新的记录点。",
+   "analysis": "该行是「同一对象、三种记录质量」的最佳标本：三处描述同一个 76/77/79 契约——src/decompmoe/__init__.py:13-14 是规则加数字且正确，tests/test_a3_contract_alignment.py:38-62 是规则加 AST 实算加 pin，src/decompmoe/metrics.py:73-75 是规则加数字但已漂移。报告称 src/ 内部自相矛盾属实，但方向被描述反了。次要瑕疵：报告引 __init__.py:13，该文字实际在第 14 行。严重性低因为它是一处说明性注释且一眼可核，但它同时是 CTX-001（未声明测量约定）在数值上的标本——注释记录了一个快照而不记录快照的 pin。",
+   "evidence": "@dde0e1d：git show HEAD:src/decompmoe/metrics.py 第 73 行逐字为「# Private, NOT exported: req-1 pins the public surface at the 75-name union, so」；__all__ 三计数经 importlib 实读 13 个子模块为原始求和 77、去重并集 76（唯一重名 flops_per_token）、包级 79；openspec/specs/decompmoe-skeleton/spec.md:36 声明 union/sum/package = 76/77/79，与代码逐位相等。metrics.py:73-75 写于 a97e3a7，d351500 加入 gamma_reset_for_phase2 后漂移。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CTX-001",
+    "ARC-009"
+   ],
+   "source_ledger": "A7, A8, B4"
+  },
+  {
+   "ref": "FIX-017",
+   "bucket": "direct-fix",
+   "location": "src/decompmoe/schedule.py:131-133（引用 Scenario「Phase-2 entry γ reset places β^param in the cap-saturated region」）；tests/test_loss.py:21-22（「L_lb closed form on uniform routing」）、tests/test_loss.py:296-297（「L_sep closed form degenerate boundary」）；tests/test_sphere.py:1003-1004 与 :1011（「Output norm bounded by [1 − 2ε, 1]」，附截断式 Requirement 名「Spherical L2 Normalization」）；实际标题在 openspec/specs/wayfinder/spec.md:671 与 openspec/specs/decompmoe-skeleton/spec.md:488",
+   "artifact": "src/decompmoe/schedule.py；tests/test_loss.py；tests/test_sphere.py；openspec/specs/wayfinder/spec.md；openspec/specs/decompmoe-skeleton/spec.md",
+   "problem": "四处引号型 Scenario / Requirement 标题在全库解析失败。其中 tests/test_sphere.py:1003 引的 [1 − 2ε, 1] 区间已被 openspec/specs/decompmoe-skeleton/spec.md:491 明写 obsolete，等于把一条已作废的界当作现行规范依据引用。",
+   "analysis": "报告只举了 schedule.py 一条，实为四条（口径 A 恰好 4 处）。更值得注意的是成因差异：schedule.py:132 的悬空是归档 c928fc0 新增引用时改题造成（baseline 不悬空），其余三条在 baseline 即悬空，故 F-03(iii) 是一类（4 条）而非孤例。归档未修复这条指针——它把 Scenario 改了标题而没有更新指向它的代码。tests/test_sphere.py 一处的严重性高于其余三条，因为它引用的规范内容被同一份 spec 显式标作作废。",
+   "evidence": "@dde0e1d：git show HEAD:src/decompmoe/schedule.py:132-133 逐字为「Rationale (Spec Req 24 \"Phase-2 entry γ reset places β^param in the cap-saturated region\" Scenario, per change」；实际标题 openspec/specs/wayfinder/spec.md:671 为「#### Scenario: Phase-2 entry γ reset saturates the operational clamp (float32 frame)」。cap-saturated 全库 0 命中（作为被引用串；B2 另测得 1 次命中即该引用自身）。11 处引用中 10 处精确命中，四条为失配项。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-018",
+    "FIX-019"
+   ],
+   "source_ledger": "A8, B4"
+  },
+  {
+   "ref": "FIX-018",
+   "bucket": "direct-fix",
+   "location": "openspec/specs/wayfinder/spec.md:602（req-25「MUST provide a production-ready visualization toolchain with six modules」）与 :608（「each of the six modules is available without bespoke scripting」）；src/decompmoe/viz.py:1（docstring 写「Req 21.」）、:3-4（「Real implementations are deferred to a §6/§7 waiver change (per CLAUDE.md §7 Out-of-Scope)」）、:23,30,37,44,51,56（6 个 render/write 全为 ...）；tests/test_viz_protocols.py:3,23（同样写 Req 21）；openspec/specs/decompmoe-skeleton/spec.md:366（req-14 只登记「six Protocol stubs」）；openspec/changes/archive/2026-08-19-add-decompmoe-skeleton-with-tdd-tests/design.md:20",
+   "artifact": "src/decompmoe/viz.py；openspec/specs/wayfinder/spec.md req-25；openspec/changes/archive/2026-08-19-.../design.md",
+   "problem": "req-25 是 8 项落地率登记中唯一未登记的缺口：其 Requirement 与唯一 Scenario 中无任何 deferral / waiver / stub-only 措辞，deferral 只存在于代码 docstring。且该 docstring 指向的 §6/§7 waiver change 从未存在——全仓 waiver 仅 2 处命中，均源自 2026-08-19 那次 change 里同样把该工作推迟给同一个不存在 change 的 Non-Goals 陈述。",
+   "analysis": "即 2026 年 8 月的一处不存在引用被复制传播进了代码，跨越两个月仍作为唯一 deferral 记录存在。viz.py:1 的「Req 21」亦错——可视化条款实为 req-25，wayfinder req-21 是「禁 shared expert」；该 5 行文件内因此有两条悬空引用，tests/test_viz_protocols.py:3,23 重复同一错误编号。这一缺陷类别（指向不存在制品的语义引用）正是 lint_pointer_detector.py / lint_no_line_pointers.py 意在捕获的类别，而二者的作用域限于行号锚点与引号型标题，不管语义引用——故它能通过全部门禁。req-25 与 skeleton req-14 处于 peer capability 关系，后者登记了 stub 存在但从未修订前者，故两 capability 之间对同一对象的登记状态不一致。",
+   "evidence": "@dde0e1d：git show HEAD:src/decompmoe/viz.py 第 1 行逐字为 \"\"\"6-module visualization toolchain Protocol stubs (Req 21).，第 3-4 行为「This module provides ONLY Protocol-level stubs. Real implementations are / deferred to a §6/§7 waiver change (per CLAUDE.md §7 Out-of-Scope).\"；openspec/specs/wayfinder/spec.md:602,608 逐字如上且无 deferral 措辞。grep openspec/changes/ 的 waiver|viz\\.py|visuali[sz]ation 唯一 waiver 命中为 archive/2026-08-19-add-decompmoe-skeleton-with-tdd-tests/design.md:20。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-017",
+    "FIX-019",
+    "FIX-012",
+    "FIX-013"
+   ],
+   "source_ledger": "A6, B3, B4, B5a"
+  },
+  {
+   "ref": "FIX-019",
+   "bucket": "direct-fix",
+   "location": "src/decompmoe/viz.py:1；tests/test_viz_protocols.py:3,23（Req 21）；tests/test_beta.py:291（「Req 22 Operational Domain」，编号与标题矛盾，实为 skeleton req-20 / wayfinder req-24）；src/decompmoe/ 下 13 个文件共 24 处裸 Req N",
+   "artifact": "src/decompmoe/**；tests/test_beta.py；tests/test_viz_protocols.py",
+   "problem": "24 处裸 Req N 无 capability 限定，而 req-1…req-23 在 wayfinder 与 decompmoe-skeleton 两个 capability 中均存在且语义不同，故裸写无法确定指向；其中至少三处（Req 21 ×3、Req 22 ×1）在编号上就已指向错误的 Requirement。",
+   "analysis": "这与 FIX-017 是同一缺陷的两种形态：引号型标题引用失败是可检测的，裸编号引用失败是静默的——没有任何检查能判定一个裸 Req N 指向了哪个 capability 的哪个 Requirement，因为该信息在文本中不存在。严重性分层：24 处裸写的整体风险是 INFO/MINOR（大部分恰好指向存在的编号），而 Req 21 与 Req 22 这几处是确凿的错指（viz 的两个文件、test_beta.py:291）。",
+   "evidence": "@dde0e1d：git show HEAD:src/decompmoe/viz.py:1 与 tests/test_viz_protocols.py:3,23 均为「Req 21」；tests/test_beta.py:291 为「Req 22 Operational Domain」；src/decompmoe/ 13 个文件共 24 处裸 Req N（B4-code §2 口径 B）。req-1…req-23 在 wayfinder/spec.md 与 decompmoe-skeleton/spec.md 中均存在且语义不同。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-017",
+    "FIX-018"
+   ],
+   "source_ledger": "B4"
+  },
+  {
+   "ref": "FIX-020",
+   "bucket": "opsx-change",
+   "location": "openspec/specs/governance/spec.md req-gov-1（占 L7–L65 共 59 行，其中 15 行即 25.4% 谈 rel/abs/approx；义务 3 在 tests/test_sphere.py:112,113,157 被行使，义务 7 在 :512,563 被行使）；全治理 spec 中 allclose / isclose / rtol 出现 0 次；openspec/specs/ 下 rtol 字面 0 次",
+   "artifact": "openspec/specs/governance/spec.md req-gov-1",
+   "problem": "req-gov-1 把「阈值须由该 dtype 的 eps 与量的尺度推导」这条规则写成了逐案枚举的白名单（义务 3 的二分、义务 7 的 Monte-Carlo 5σ），而非一般义务；因此只写「allclose 必须显式给 rtol」抓不到 F-08 那类阈值推导缺陷，而 F-01 那类默认值缺陷也不在白名单里。",
+   "analysis": "治理层的真实状态是「有该规则但未一般化」，而非审计报告所称的「零规则」——这比报告的诊断精确一个层级。5 个 lint 中无一触碰 rtol / allclose / finfo / dtype eps / 噪声底（见 CTX-002）。req-gov-1 中 abs=0 的惰性被测量并陈述了 4 次，且该测量的框架（pytest 9.1.1 上 abs=0 恰为 0）本身是有效的，这一点报告未质疑。需要注意的是：把义务 7 的 σ 推导要求从散文搬进断言表达式是本项最薄弱处——tests/test_sphere.py:547 的 docstring 记录了「abs=1e-3 度是推导出的 5σ = 7.31e-5 度的 13.7 倍」，但断言表达式里写的仍是裸 abs=1e-3，即该义务在散文中满足、在断言中未满足。",
+   "evidence": "@dde0e1d 及 git blob 复核：req-gov-1 占 59 行，15 行谈容差（L13:8, L17:9, L30:6, L57:6, L37/42/52/61 各 4）；req-gov-1 内 allclose/isclose/rtol 计 0 次；跨 openspec/specs/ 的 allclose|isclose|atol 5 次命中全部是英文单词 disclosed 里的子串 isclose，rtol 0 字面。义务 3 与 7 的行使位置见 tests/test_sphere.py:112,113,157 与 :512,563；义务 7 的引用记于 :500，散文推导记于 :547。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-001",
+    "FIX-029",
+    "FIX-033",
+    "CTX-002"
+   ],
+   "source_ledger": "A6, B3, B5"
+  },
+  {
+   "ref": "FIX-021",
+   "bucket": "direct-fix",
+   "location": "openspec/changes/** 的 430 份散文制品（已排除 263 份 evidence/）",
+   "artifact": "openspec/changes/**",
+   "problem": "69 处引用指向 6 个不存在的 anchor id：req-36 ×39、req-gov-9 ×20、req-101、req-37、req-100、req-gov-33。",
+   "analysis": "分布高度集中：req-36 与 req-gov-9 两项占 59 处，占全部悬空 anchor 引用的 85%。req-gov-9 对应 governance spec 中确实存在的编号空档（见 FIX-041），故这 20 处是引用了一个从未定义的编号；req-101 / req-100 / req-37 则超出 wayfinder 的 36 个 Requirement 上界，疑为把 changelist 或 delta 的临时编号写入了散文。这与 FIX-017（引号型标题失配）是不同类别：anchor 引用形式上可解析为 id，但 id 在 live spec 中无定义，故任何按 id 解析的检查都会把「无此 Requirement」与「引用了错误的 Requirement」混为一谈。",
+   "evidence": "@dde0e1d：430 份散文制品普查，排除 263 份 evidence/ 后统计；openspec/specs/ 三份 spec 的 anchor 覆盖实测 wayfinder 36/36、decompmoe-skeleton 23/23、governance 11/11，无重复 id、无孤儿 anchor，即 69 处引用全部指向本树不存在的 id。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-017",
+    "FIX-041",
+    "CTX-006"
+   ],
+   "source_ledger": "B2"
+  },
+  {
+   "ref": "FIX-022",
+   "bucket": "user-decision",
+   "location": ".audit/wayfinder-opsx-code-review/ 的生成器与清单；事件记录见 lists/opsx-changes.md:2029-2033",
+   "artifact": ".audit/wayfinder-opsx-code-review/lists/opsx-changes.md",
+   "problem": "一个 import 了 _gen_listA2.py 的脚本在 import 时重生成整份清单，1931 → 1495 行、4 个 Errata 小节被摧毁；因 .audit/ 被 gitignore，该中间状态不存在于任何历史中，无法从本仓库恢复。",
+   "analysis": "本项归 user-decision 而非 direct-fix，理由有二：其一，被摧毁的内容已不可恢复，因此没有可施加的修复，只有「这种生成模式是否允许继续存在于本轮及后续的审计工具链中」这一策略判断；其二，本轮的产物正在以同样的方式写入 .audit/gradual-review-2026-10-07/，该判断直接作用于当前这轮工作是否可复现。机制上的问题是「生成制品的脚本在 import 期有副作用」，这使得任何只想引用该模块的读者都会触发一次破坏性的全量重写；它与 FIX-038（脚本把输出写回 .audit/ 自身）是同一类风险的两端——一端覆盖写既有清单，另一端覆盖写状态快照。",
+   "evidence": "@dde0e1d（工件层面）：lists/opsx-changes.md:2029-2033 逐字记录该 INCIDENT 与 1931 → 1495 行、4 个 Errata 小节被摧毁、随后恢复；.gitignore:37 使 .audit/ 整体被 check-ignore 命中，git status 对该树无任何条目。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-038",
+    "CFL-011",
+    "FIX-037"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "FIX-023",
+   "bucket": "direct-fix",
+   "location": "wayfinder/tickets/A6b-1.md:35（「竞争动力学辅助 β 更新」，位于 Question 段）；同文件 :119 的 Resolution 记「β_i (Projected SGD, β 自由学习)」；:62-71 的 β_max(t) 硬 ramp 与 :78-88 的 box clamp 为其替代物；wayfinder/tickets/A6b-2.md:19-22 的 Question 四候选与 :47-52 的 Resolution 四信号表",
+   "artifact": "wayfinder/tickets/A6b-1.md；wayfinder/tickets/A6b-2.md",
+   "problem": "该 ticket 在 Resolution 中实际采纳的 β 方案与 Question 段提出的「竞争动力学辅助 β 更新」不同，且全仓该短语在可执行语境下只此 1 行、无 (historical 标注、无 supersede 记录。另外 A6b-2 的 Question 列出 4 个候选信号，其中 ④「σ 变化率低于 ε」在 Resolution 的四信号表中零对应且无排除记录。",
+   "analysis": "报告称方案 1「无决策记录」，实测需分层：Layer 2 四阈值的未实现是有登记的（openspec/specs/wayfinder/spec.md:377 的 Deferral note + tests/test_schedule.py::test_advisory_signals_read_only），src/decompmoe/schedule.py:249-263 的 advisory_signals 为纯 passthrough 亦被测试钉住；真正无记录的只有 A6b-1.md:35 那一行。这是 req-gov-2 要求的 (historical, …) 标注义务的一个实例缺失，且与 FIX-039 中工作树对该 ticket 的未提交改动方向相反——工作树删除了两处 (historical, …) 标注，即当前工作态正在扩大而非缩小这一缺口。",
+   "evidence": "@dde0e1d：全仓「竞争」仅 4 命中，另 3 处为 archived changes 中「竞争 delta/编辑」同名异义，可执行语境下仅 A6b-1.md:35 一行；该行位于 Question 段。openspec/specs/wayfinder/spec.md:377 明文 read-only / never auto-trigger 并自带 Deferral note。src/decompmoe/schedule.py:249-263 为 passthrough；常量 0.0476 在 src/+tests/ 中仅以 docstring 散文出现一次于 tests/test_schedule.py:135，该 docstring 自述「neither appears anywhere in src/ or tests/」。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-039",
+    "FIX-030"
+   ],
+   "source_ledger": "B1, A6"
+  },
+  {
+   "ref": "FIX-024",
+   "bucket": "user-decision",
+   "location": "wayfinder/tickets/A6b-1.md（方案 1 / 2 / 3 枚举）；openspec/specs/wayfinder/spec.md（无对应 Requirement）",
+   "artifact": "wayfinder/tickets/A6b-1.md",
+   "status": "UNVERIFIABLE",
+   "problem": "「三方案」枚举无法从仓内任何制品重建：git grep -I SNR = 0 命中、git log --all -S \"SNR\" = 0 commit（全历史从未增删过该串）、「梯度-SNR」同样 0、.docx/.doc/.pdf 全盘 0 命中。",
+   "analysis": "反向澄清已排除同名异义的误判：信噪比 全仓唯一命中是 commit 33f7cc9 中 Voronoi 角测试夹具测量信噪比（「70σ–756σ 构型」），与方案 3 的梯度信噪比无关。结论是若三方案确曾存在，其唯一载体在仓外，本仓永久不可验证。因此本项不是可修复的缺陷，而是必须由人决定如何处置一条不可验证的枚举：报告把「三方案」当作 finding 呈现（落地率表第 10 行），而该行的一半在结构上无法成立。方案 2（σ 硬约束 softplus+offset → Sigmoid）则有完整血缘记录，不属本项。",
+   "evidence": "@dde0e1d：git grep -I SNR = 0；git log --all -S \"SNR\" = 0 commit；git grep -I 梯度-SNR = 0；信噪比 唯一命中为 commit 33f7cc9。wayfinder/tickets/A6a-2.md:24（softplus+offset）→ A4-1.md:39（Sigmoid）为方案 2 的可追溯血缘。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CTX-010",
+    "FIX-023"
+   ],
+   "source_ledger": "B1, A6"
+  },
+  {
+   "ref": "FIX-025",
+   "bucket": "direct-fix",
+   "location": "src/decompmoe/metrics.py 的退化分支：CG 的 numel==0、D_chord 的 N_e<2、R_H 的 n<2、MCI 的 T_n≤0、SP 的全死",
+   "artifact": "src/decompmoe/metrics.py",
+   "problem": "上述五个退化分支全部零覆盖。与 FIX-003 的区别在于：此处没有任何测试 docstring 声称守护这些分支，故属覆盖缺口，而非「说谎测试」。",
+   "analysis": "把这一条与 FIX-003 分开记录，是因为两者的性质不同：说谎测试的 docstring 主动做出一个未兑现的承诺，读者会被误导；纯覆盖缺口不产生虚假承诺，只是这些分支的行为在当前实现下无任何执行证据。相邻的 UR([]) 触达点则有覆盖——tests/test_a3_contract_alignment.py::test_ur_single_step_matches_the_spec_closed_form 实测触达，故不属本项。",
+   "evidence": "@dde0e1d：A3 对全量测试插桩记录 metrics 调用；CG numel==0、D_chord N_e<2、R_H n<2、MCI T_n≤0、SP 全死均 0 次触发；tests/test_a3_contract_alignment.py::test_ur_single_step_matches_the_spec_closed_form 触达 UR([])。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-006"
+   ],
+   "source_ledger": "A3"
+  },
+  {
+   "ref": "FIX-026",
+   "bucket": "direct-fix",
+   "location": "tests/test_beta.py:131-132（字面量 1.0350582488933886469）对照 openspec/specs/wayfinder/spec.md req-7（1.035060160968266571803）",
+   "artifact": "tests/test_beta.py；openspec/specs/wayfinder/spec.md req-7",
+   "status": "UNVERIFIABLE",
+   "problem": "测试侧的 β₀ 字面量与 spec 的 canonical 闭式在第 17 位有效数字上不同，二者的差异来源未被任何制品追溯。",
+   "analysis": "差异量级（~2e-17 相对）远低于任何被钉的容差，故当前不产生测试失败；但它是 CTX-001（未声明测量约定）在数值上的又一实例——两个数字各自都有其框架，却没有任何制品记录哪一个是哪个框架下的哪个量。保留 UNVERIFIABLE：这一差异是截断、四舍五入还是来自不同的 γ_init 输入，本轮未溯源。",
+   "evidence": "@dde0e1d：B1 §7 UNVERIFIABLE 第 6 项逐字记录 tests/test_beta.py:131-132 的 1.0350582488933886469 与 spec 的 1.035060160968266571803；src/decompmoe/config.py:55 的 MVPConfig.beta_initial = 1.035060。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CTX-001",
+    "FIX-030"
+   ],
+   "source_ledger": "B1"
+  },
+  {
+   "ref": "FIX-027",
+   "bucket": "direct-fix",
+   "location": ".audit/README.md:11-29（顶层索引）与 :22-28（audit-verification 子目录清单）；对照 audit-verification/README.md:15-25",
+   "artifact": ".audit/README.md",
+   "problem": "索引描述 2 个子目录，实际 5 个；索引写于 2026-09-19 05:27，比最新子目录早 14 天，比逐级 review 早 18 天。索引所描述的 audit-verification 目录下 7 个 verify_*.py 与 4 份 log 已于 09-24 删除，该目录今日只有 2 个文件。",
+   "analysis": "后果是导航性的而非内容性的：从该索引进入的读者永远不知道三个最大制品（spec-math-audit、reviews、wayfinder-opsx-code-review，共 80 文件 / 39,776 行）的存在，且会按索引去找一份已被删除的可执行证据。这与 FIX-028、CFL-008 同源于「.audit/ 无版本控制因而所有时间性陈述都无法被后续轮次校验」（见 FIX-037）。",
+   "evidence": "文件系统实测（.audit/ 不在版本控制内，故以 mtime 与 Get-ChildItem 为据）：既有 4 子目录 81 文件 / 39,776 行（.Count，含空行），顶层文件 2 个 / 620 L，mtime 范围 2026-09-04 → 2026-10-07 19:30；.audit/README.md 的 LastWriteTime = 2026-09-19 05:27。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-037",
+    "FIX-028",
+    "CFL-008"
+   ],
+   "source_ledger": "B5a"
+  },
+  {
+   "ref": "FIX-028",
+   "bucket": "direct-fix",
+   "location": ".audit/wayfinder-opsx-code-review/README.md:37（推进量与文件足迹）、:7（范围声明）、:56-60（五项免责声明）；.audit/wayfinder-opsx-code-review/context/07-baseline-drift.md:13,42（漂移表终止于 2026-10-01 快照）",
+   "artifact": ".audit/wayfinder-opsx-code-review/README.md；.audit/wayfinder-opsx-code-review/context/07-baseline-drift.md",
+   "problem": "README 的推进量称 pin 后已 30 个 commit、累计改动 265 个文件（src/ 9、tests/ 13、specs 3、changes 235）；实测 pin=6593a06 后为 84 个 commit、412 个文件（src/decompmoe 10、tests/ 18、specs 3、changes 362、scripts/ 6、wayfinder/ 8、5 个单例）。漂移表恰有 D01–D10 十行覆盖 6593a06 → 188b9fb，README 的 30-commit 数字在 context/ 中没有任何一行对应。",
+   "analysis": "该议题内的每一个 file:line 都处于 pin 态而无一重新推导，故其全部 265 条位置引用的现时有效性都不可从工件内部判定——这使该议题的证据强度整体依赖一个未被记录的 pin 约定。同一 README:7 的范围声明另被 CFL-011 推翻。四处并存基线（6593a06 / fa2f0dc / 34b445a / 仓外 f8e5b26）无优先级声明，见 CFL-017。",
+   "evidence": "git 实测：git rev-list --count 6593a06..HEAD = 84（6593a06 本身为 2026-09-30 01:48:44 的 commit「docs(change): record post-archive completion state + third archive anchor-loss incident」）；6593a06..34b445a = 75；34b445a..HEAD = 9；git diff --name-only 6593a06..HEAD = 412 个文件。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-017",
+    "CFL-011",
+    "FIX-027"
+   ],
+   "source_ledger": "B5a"
+  },
+  {
+   "ref": "FIX-029",
+   "bucket": "opsx-change",
+   "location": "审计报告 F-08 所指的测试（同一构造在 d_c=16 上绿、在 d_c=64 上红：eigvals[0] 落在 +1.1e-08 vs −7.5e-09）；该 1e-10 阈值在 src/ 中无可执行字面量",
+   "artifact": ".audit/DecompMoE-逐级review.md（§4.3 F-08）",
+   "problem": "该测试的红/绿由舍入残差的符号决定，而非由数学决定：把同一个构造从 d_c=16 换到 d_c=64，eigvals[0] 的符号翻转，测试随之由绿转红。",
+   "analysis": "这是 F-08 的核心性质，也是它与 F-01（rtol 默认值）不能合并的原因：F-01 的阈值是无人选择的默认值，F-08 的阈值是被刻意写下、且低于 float32 噪声底、但未给出推导的那个值。共同根因是无义务把阈值从该 dtype 的 eps 与量的尺度推导出来，rtol 默认只是它的一个实例（见 FIX-020）。本项证明其 flakiness 无需复现偶然失败即可证明——同一构造在不同 d_c 上给出相反结论，其决定因素是残差符号而非命题真伪。严重性 MAJOR 而非 CRITICAL：它使一个测试的红绿不可解释，但不影响其他测试的判别力。",
+   "evidence": "@dde0e1d 及 F-08 强化复测：同一构造 d_c=16 绿、d_c=64 红，eigvals[0] = +1.1e-08 vs −7.5e-09。1e-10 字面量在 src/ 中零出现（与 FIX-023 中 0.0476 情形同类：常量只活在测试与散文里）。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-001",
+    "FIX-020"
+   ],
+   "source_ledger": "A5, A6"
+  },
+  {
+   "ref": "FIX-030",
+   "bucket": "direct-fix",
+   "location": "wayfinder/map.md:67（声称 Scenarios = 103）对照 openspec/specs/wayfinder/spec.md @ dde0e1d（实测 105）",
+   "artifact": "wayfinder/map.md",
+   "problem": "map.md:67 声称的 Scenario 计数 103 是 34b445a 的值，HEAD 为 105。这是 CLAUDE.md §8 所述三条传播通道中唯一仍然开放的一条——专为消除 ticket stale 而加的注记，其自身计数已陈旧。",
+   "analysis": "同一行的其余计数仍准确：Requirements 36、tickets 23 均相符；锚点 38（含 req-20-mci / req-20-source 两个子锚点）vs 声称 36，差额恰为那两个 map.md 未计入的子锚点。通道 (i) MVPConfig β₀ 与通道 (ii) tests == stale 均已断（src/decompmoe/config.py:55 = 1.035；tests/test_sphere.py:135 = 67.24°；src/decompmoe/safeguards.py:35-37 用 1/(2·N_e) 且 tests/test_safeguards.py:196,238,838 同时覆盖 1/32 与 legacy 1/128）。因此本项是 req-gov-4 三通道监控义务下唯一未闭合的实例，也说明该监控本身的有效性依赖于计数注记被持续维护。",
+   "evidence": "@dde0e1d：openspec/specs/wayfinder/spec.md 的 Scenario 计数 @HEAD = 105（@34b445a = 103）；Requirement 36、anchor 38（36 Requirement 锚 + req-20-mci @L481、req-20-source @L485）。通道 (i)：config.py:55 beta_initial = 1.035060 vs ticket 的 β_0 ≈ 1.0。通道 (ii)：test_sphere.py:135 = 67.24° vs ticket 的 52° / 25.75°；safeguards.py:35-37 为 1/(2·N_e) vs ticket 的 1/128。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-026",
+    "FIX-023",
+    "FIX-044"
+   ],
+   "source_ledger": "B1, B3"
+  },
+  {
+   "ref": "FIX-031",
+   "bucket": "direct-fix",
+   "location": "openspec/changes/** 与 openspec/specs/** 中的裸 <capability>/spec.md 引用共 100 处",
+   "artifact": "openspec/changes/**；openspec/specs/**",
+   "problem": "100 处裸路径引用写为 wayfinder/spec.md，而该路径在仓库历史中从未存在——git log --diff-filter=ADR 对该路径为空。真实路径为 openspec/specs/wayfinder/spec.md。",
+   "analysis": "这一类的严重性在于它与 FIX-021 的 69 处 anchor 悬空在形态上相同（引用了一个不存在的标识符），但检出难度更低：anchor 悬空至少还有一个可枚举的 id 空间，而裸路径引用的错误不在任何 id 空间内，因此任何按 id 枚举的检查都看不到它们。范围普查同时显示：近失 Scenario 标题 60、仅存在于 delta 的 Scenario 标题 21、死 ticket 6（含 A6b-3.md 与 CLAUDE.md）、死路径 2（src/config.py）。即腐烂集中在指针而非内容——归档 change 的 delta 应用本身是健康的。",
+   "evidence": "@dde0e1d：430 份散文制品普查（排除 263 份 evidence/）得裸 <cap>/spec.md 引用 100 处；git log --diff-filter=ADR -- wayfinder/spec.md 为空，即该路径从未存在；另得死路径 2 处为 src/config.py，死 ticket 6 处。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-021",
+    "CTX-006"
+   ],
+   "source_ledger": "B2"
+  },
+  {
+   "ref": "FIX-032",
+   "bucket": "direct-fix",
+   "location": "openspec/changes/archive/** 中 32 个 change 的 tasks.md，合计 167 个未勾选的 - [ ] 复选框",
+   "artifact": "openspec/changes/archive/**",
+   "problem": "32 个已归档 change 的 tasks.md 中留有 167 个未勾选的 - [ ] 框，归档状态下 tasks 与实际完成度不符。",
+   "analysis": "这构成归档通道的一致性问题：归档的语义是「该 change 已完成」，而完成度字段保留了未完成项。由于归档制品不参与 openspec validate，178 个未勾选框在门禁层面完全不可见——这是 CTX-002（五个 lint 中无一检查归档完成度）的一个实例。三次近期归档经独立核实均无未勾选框，故该形态并非当前通道的产物，而是历史累积。",
+   "evidence": "@dde0e1d：openspec/changes/archive/** 全量扫描 tasks.md 得 32 个 change / 167 个 - [ ] 框。其中 2026-10-04-phase2-gamma-reset-ramp-closure、2026-10-04-a8-doc-closure、2026-10-07-lint-count-baseline-scope-and-gate-set-integrity 三次近期归档经独立核实无未勾选框。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CTX-002",
+    "CTX-006"
+   ],
+   "source_ledger": "B2"
+  },
+  {
+   "ref": "FIX-033",
+   "bucket": "archive-only",
+   "location": "openspec/specs/decompmoe-skeleton/spec.md req-17 中的 0.83% 数值",
+   "artifact": "openspec/specs/decompmoe-skeleton/spec.md req-17",
+   "problem": "该 Requirement 含具体数值 0.83%，但全仓没有任何 pytest.approx(..., abs=...) 或精确 == 对它直接对账；它自 2026 年起一直留在 prior finding 清单上（DF-08），跨议题无闭合记录。",
+   "analysis": "这是 CLAUDE.md §6 第 8 条与 governance req-gov-1 的直接违反：spec 中每个含具体数值的算式必须有闭式断言直接对账。与 FIX-020 的关系是本项是该义务未一般化的一个实例——义务 3（二分 → abs=1e-6）与义务 7（Monte-Carlo → 5σ）是白名单式枚举，0.83% 不在白名单内即无断言义务。全仓裸容差 token 合计 217（三份 capability）、测试侧 abs= 断言字面量 210 条，这条 0.83% 不在其中。注意 B3 明确声明「全部为裸容差」是 token 统计加约 10 条具名断言的抽样而非对 210 条的穷尽阅读，故本项为已确认的实例，不宣称是唯一的。",
+   "evidence": "@dde0e1d：B5a §3 记录 DF-08 req-17「0.83%」无 pytest.approx 对账且仍在清单上。B3 §5 统计：裸容差 token 217、测试侧 abs= 断言 210 条（1e-6×79、1e-12×71、1e-9×28、1e-4×12、1e-5×7、1e-3×6、1e-15×5、1e-7/1e-2/1e-10 各 ×3、5e-4/1e-30 各 ×2，另 7 条单例）。 || POST-CLASSIFY VERIFICATION (POSTCLASSIFY-CORRECTION.md): 已消解。wayfinder/spec.md:401 已把 ~0.83% 明确标为『先前值』并给出修正值 ~1.22%，Source 指向 change 2026-10-02-audit-a2-errata-and-spec-math-fixes design.md Decision D5；tests/test_config.py:154-156 已按修正口径对账（128 bias / 144 两 L2 步 / 128 step-(3) cross-head mean）。修复 commit: f6461d7。归档不得将其呈现为待处理。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-020",
+    "FIX-001"
+   ],
+   "source_ledger": "B5a, B3",
+   "status": "RESOLVED_AT_HEAD"
+  },
+  {
+   "ref": "FIX-034",
+   "bucket": "opsx-change",
+   "location": "openspec/specs/wayfinder/spec.md:263（req-11，θ̂ ≤ G⁻¹((1/N_e)·Σ_i A_i) = G⁻¹(1/N_e) = canonical_voronoi_angle(N_e, d_c)）；openspec/specs/decompmoe-skeleton/spec.md:115（req-6 同一不等式）、:156（d_c=2 时 Jensen 退化为等式的 caveat）",
+   "artifact": "openspec/specs/wayfinder/spec.md req-11；openspec/specs/decompmoe-skeleton/spec.md req-6",
+   "problem": "该不等式写的是估计量 Â，却未在任何一份 spec 中说明 A_i 是带种子的 Monte-Carlo 估计；因此它仅对真面积精确，对估计量只是一个关于偏差的陈述。",
+   "analysis": "严格性本身成立且已被双路建立：(G⁻¹)″ = −G″/(G′)³ 在每个采样面积处为负，且凹性在 G⁻¹(0) = 0 处存活——G′(θ) = sin^{d_c−2}θ/B → 0 使 G⁻¹ 在原点有垂直切线，但无穷左导数与凹性相容，局部展开 G⁻¹(y) ~ ((d_c−1)·B·y)^{1/(d_c−1)} 的指数 1/(d_c−1) ≤ 1/2 < 1 为凹幂律，故 Jensen 在闭区间 [0,½] 上两端均适用，含零面积胞。概率前提 ∀i: A_i < 0.5 已写入并镜像于 src/decompmoe/sphere.py:415 与 :440，且推导全程无 cap-measure 步骤。d_c = 2 的退化 caveat 已在 skeleton spec 显式声明。故本项是欠规范而非错误：唯一缺口是估计量性质未与不等式同处。",
+   "evidence": "@dde0e1d：d_c=16 下 (0.01, 1.00] 上 G″ 最小值 2.127e-64 > 0；(G⁻¹)″ 在每个采样面积处为负；y = 1e-12 处 G⁻¹ 实测 1.854998e-01 vs 渐近 1.846253e-01；另一端 y = ½ 处 G⁻¹′ = B(7.5,½) = 0.658077758002940 有限；θ̂ 在 wayfinder/ 下 0 出现，引入于 wayfinder/spec.md:263 与 skeleton/spec.md:115。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CTX-001"
+   ],
+   "source_ledger": "A2, B3"
+  },
+  {
+   "ref": "FIX-035",
+   "bucket": "direct-fix",
+   "location": "openspec/changes/2026-09-26-followup-spec-wording-bugs-after-precision-disclosure 与 openspec/changes/fix-review-findings-voronoi-precision-and-lineage 两个 0 文件目录；被 69 处引用",
+   "artifact": "openspec/changes/**",
+   "problem": "69 处引用指向两个同名前缀的空壳目录：fix-review-findings-voronoi-precision-and-lineage ×56 散在 33 个文件中，2026-09-26-followup-spec-wording-bugs-after-precision-disclosure ×13 散在 12 个文件中。两个目录在 34b445a 与 HEAD 均为 0 个受追踪文件，且被 .gitignore 排除，故 git status 无 ?? 条目。",
+   "analysis": "这一条同时是缺陷与一次对核查方的更正：核查方在会话早期曾断言「报告 §6 称 2 个未归档 change、实为 4」，该断言不成立——git ls-files 实测 34b445a 上受追踪的 active change 恰为 2 个，报告的「2」正确；核查方用文件系统 walk 把两个不被追踪的目录也计入才得出 4。作为缺陷，本项的检出难度与 FIX-031 同源：文件系统 walk 与 git ls-files 给出不同的目录集合，而引用者读的是文件系统。这直接印证 CTX-001 的第 8 例（受追踪 vs 文件系统的计数口径未声明）。",
+   "evidence": "@dde0e1d：git ls-files 实测这两个前缀在 34b445a 与 HEAD 均为 0 个受追踪文件；34b445a 上 2026-10-04-a8-doc-closure 有 4 个受追踪文件、2026-10-04-phase2-gamma-reset-ramp-closure 有 6 个。git check-ignore 确认被 .gitignore 排除，故 git status --porcelain 无 ?? 条目。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-012",
+    "CTX-001"
+   ],
+   "source_ledger": "B2, A7"
+  },
+  {
+   "ref": "FIX-036",
+   "bucket": "direct-fix",
+   "location": ".audit/wayfinder-opsx-code-review/context/06-known-false-positives.md:15（记 10 条被结构性反证推翻）与 :42（§1 标题写 17 条）；.audit/wayfinder-opsx-code-review/ 的 classified.json",
+   "artifact": ".audit/wayfinder-opsx-code-review/context/06-known-false-positives.md",
+   "problem": "同一文件对「被证伪的 finding 数」给出 10 与 17 两个数字，7 条差额无解释。另 classified.json 有 193 items、main bucket archive-only = 76，而该文件只记录 40，即 41 条 archive-only 未被记录。",
+   "analysis": "两处都是登记册与制品本身的失同步，且失同步方向相同：制品比登记册多。被漏记的 41 条 archive-only 中，若干条本身是 STILL_REAL 的实体缺陷——即登记册的缺漏会掩盖缺陷而非仅造成文档不准。这与 CFL-009（基线四数互不相容且 finding 与驳回并存）是同一现象在两份文件上的两次出现：登记册的计数没有单一来源，也没有对账步骤。",
+   "evidence": "文件系统实测：context/06-known-false-positives.md:15 逐字称 108 条原始 finding 里 10 条被结构性反证推翻、19 条被标注为「弃权不是证伪」；:42 的 §1 标题写 17 条。classified.json 193 items，main bucket archive-only = 76，文件记录 40。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-009",
+    "FIX-037"
+   ],
+   "source_ledger": "B5a"
+  },
+  {
+   "ref": "FIX-037",
+   "bucket": "user-decision",
+   "location": ".gitignore:37（.audit/）；.audit/ 整树（git ls-files .audit/ 无输出，git status --porcelain .audit/ 无输出，git check-ignore -v .audit/ 命中 .gitignore:37）",
+   "artifact": ".gitignore；.audit/**",
+   "problem": ".audit/ 完全不在版本控制内。由于 git status 对该树也无任何条目，它对每一个 git 查询都不可见：无任何提交可归因、无状态间 diff、删除无法从本仓库恢复。",
+   "analysis": "本项归 user-decision 而非 direct-fix，因为三份 README 各自声明这是有意的设计决定，故缺陷不在遗漏而在该决定的后果从未被完整承担。后果是结构性的：本轮的每一条证据（15 份 ledger、adjudication、scratch）都落在同一棵无法归因、无法 diff、无法恢复的树上，而 FIX-022 的 1931 → 1495 行摧毁之所以不可恢复正是这一设计的直接产物。上游证据亦在仓外（C:/Users/LamKo/.claude/projects/…/audit/，声明含 _final_report_full.md 307 KB、4 份 handoff json 等），即证据链的两端都不在本仓库内。",
+   "evidence": "git 实测：git ls-files .audit/ 无输出；git status --porcelain .audit/ 无输出；git check-ignore -v .audit/ 返回 .gitignore:37:.audit。既有 .audit/ 制品合计 81 文件 / 39,776 行 + 顶层 2 文件 / 620 L，mtime 范围 2026-09-04 → 2026-10-07 19:30，受追踪文件数 0。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-022",
+    "FIX-027",
+    "FIX-038",
+    "CFL-017"
+   ],
+   "source_ledger": "B5a"
+  },
+  {
+   "ref": "FIX-038",
+   "bucket": "direct-fix",
+   "location": ".audit/reviews/ 的 12 个 harness：_count_entries.py:44-47（写 _states_*.txt）、_mutation_audit{,2,3}.py（写 .json）；无落盘输出的 6 个为 _verify_rtol.py、_dbg.py、_verify_findings.py、_validate_survivors{,2}.py、_check_lint_regression.py",
+   "artifact": ".audit/reviews/**",
+   "problem": "12 个 harness 中 6 个无落盘输出，而头条 finding（F-9 rtol）正出自其中之一；另有 2 个把输出写回 .audit/reviews/ 自身，覆盖先前的证据文件。",
+   "analysis": "关键后果是「重跑 ≠ 读取」：_count_entries.py 会覆写 _states_*.txt，因此这些文件里记录下的计数反映的是 22:52 的文件版本，而非 23:51 的交付版本——这正是 CFL-009 中四个互不相容的基线数字的机械根因。一个审计轮次的结论若只存在于 stdout，则该结论既不可复现也不可被下一轮引用，而下一轮恰恰只能引用落盘件。头号缺陷出自无落盘的 harness 这一巧合，使该缺陷在 10-03 轮与 10-07 轮之间没有任何机器可读的传递路径。",
+   "evidence": "文件系统实测：.audit/reviews/ 共 24 文件，其中 12 个 .py harness、4 个 .json、2 个 .txt、1 份 322 行报告，全部 mtime 2026-10-03 22:41–22:55；_count_entries.py:44-47 写 _states_*.txt，_mutation_audit{,2,3}.py 写 .json；_verify_rtol.py 91 行，三段式探针（V1 :18-32 隐式 rtol vs rtol=0 的行为探针、V2 :37-63 α-swap 变异 vs test_extraction_phase.py、V3 :67-91 静态普查），无落盘输出。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-022",
+    "CFL-009",
+    "CFL-010"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "FIX-039",
+   "bucket": "user-decision",
+   "location": "src/decompmoe/gating.py:33-48（local_softmax 的 where(isinf(x)&(x<0), full_like(-inf), x) 包装被替换为裸 masked_logits.max(...)，并新增 all-masked-row → 0 守护分支）；wayfinder/tickets/WF-1.md:17,62（删除两处 (historical, threshold 1/128 at N_e=64; superseded by spec req-13 …) 标注）；两文件的整文件 CRLF 转换",
+   "artifact": "src/decompmoe/gating.py；wayfinder/tickets/WF-1.md",
+   "problem": "工作树持有两处未提交的内容改动与两个整文件 CRLF 转换。CRLF 转换对 git diff 完全隐形（git 按 .gitattributes 归一后只显示真实内容行），只在 warning 行与字节计数中露出；core.autocrlf = false 故「工作区 CRLF vs HEAD LF」是磁盘事实而非显示假象。",
+   "analysis": "本项归 user-decision，理由是这两处改动的方向与仓库自身的治理约束相反，属未经裁决的语义变更而非待清理的残渣：WF-1.md 的改动删除的是 CLAUDE.md §8 与 req-gov-2 双重约束下的 supersede 标注，即当前工作态正在扩大 FIX-023 一类缺口的反向实例；gating.py 的改动移除了一个源码注释自承为 no-op 的 torch.where 包装并新增守护分支，属行为语义的实质变更。「2 处改动」这一表述本身也是错的——B4-code 纠正了核查方简报中「整文件 CRLF 转换、对 git diff 不可见」的说法，该说法在两个方向上同时错：CRLF 转换确实存在，但它与真实内容改动并存，且内容改动被 git diff 完整显示。",
+   "evidence": "@dde0e1d 基线复认：git status --porcelain 恰为两行（M src/decompmoe/gating.py、M wayfinder/tickets/WF-1.md）；git diff --stat 报 gating.py 15 ++++++------、WF-1.md 4 ++--。字节计数：gating.py 磁盘 crlf=66 / lf=66，HEAD crlf=0 / lf=63；WF-1.md 磁盘 crlf=113 / lf=113，HEAD crlf=0 / lf=113；对照 src/decompmoe/config.py 磁盘 crlf=0（纯 LF）。已提交的 src/decompmoe 自 34b445a 起 0 commit（git log 34b445a..HEAD -- src/decompmoe/ 为空），故已提交侧的 src/ 结论对 HEAD 有效。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-012",
+    "FIX-023"
+   ],
+   "source_ledger": "B1, B4, B5"
+  },
+  {
+   "ref": "FIX-040",
+   "bucket": "direct-fix",
+   "location": "audit-verification/README.md（声明 2353）、spec-math-audit/README.md（声明 1018 / 592 / 2870 / 4399）、spec-math-audit/README.md 内部尺寸表",
+   "artifact": ".audit/audit-verification/README.md；.audit/spec-math-audit/README.md",
+   "problem": "三处 README 自报的文件行数与实测差 1（声明 2353/1018/592，实测 2354/1019/593）；spec-math-audit 的尺寸表另有第三套账（声明 1018/592/2870/4399，实测 1019/593/2873/4761）。",
+   "analysis": "off-by-one 的方向一致（声明值比实测少 1），符合缺末尾换行时的计数约定差异——这正是 CTX-001 第 7 例的实物版本（cat-all | wc -l 与 per-file splitlines 的差）。单独看是 MINOR，但第三套账的存在意味着同一目录的尺寸在同树内有三份互不相容的记录，读者无法判断哪一份是权威。",
+   "evidence": "文件系统实测（行数按 (Get-Content <path>).Count，含空行）：audit-verification/audit-verification.md 实测 2354 行 vs 声明 2353；spec-math-audit 主报告实测 1019 vs 声明 1018、early report 实测 593 vs 声明 592；spec-math-audit 目录合计实测 4761 行 vs 内部表声明 4399。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CTX-001",
+    "FIX-027"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "FIX-041",
+   "bucket": "opsx-change",
+   "location": "openspec/specs/governance/spec.md 的 Requirement 编号序列（req-gov-1…req-gov-8、req-gov-10、req-gov-11、req-gov-12）",
+   "artifact": "openspec/specs/governance/spec.md",
+   "problem": "req-gov-9 不存在，编号在 req-gov-8 与 req-gov-10 之间留下空档；openspec/changes/** 中有 20 处散文引用 req-gov-9（见 FIX-021）。",
+   "analysis": "空档本身可能是有意的（例如某条 Requirement 被撤回），但没有任何制品记录这一点，因此读者无法区分「编号保留」与「引用了从未定义的编号」。与 FIX-021 的耦合使后果具体化：20 处散文引向一个在本树无定义的 anchor id，且这些引用分散在已归档 change 的文本中。",
+   "evidence": "@dde0e1d：openspec/specs/governance/spec.md 共 11 个 Requirement（req-gov-1…8、10、11、12），无 req-gov-9；openspec/changes/** 散文普查得 req-gov-9 ×20 处引用，全部无活动锚点。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-021"
+   ],
+   "source_ledger": "B2, B3"
+  },
+  {
+   "ref": "FIX-042",
+   "bucket": "opsx-change",
+   "location": "openspec/specs/wayfinder/spec.md req-34（@HEAD L853，缺顶格 **Source:** 字段）；scripts/lint_no_source_field_drift.py:475-498（SOURCE_EXEMPTIONS 登记表，规模 20 = skeleton 19 + wayfinder 1）；openspec/specs/decompmoe-skeleton/spec.md（23 个 Requirement 中仅 4 个有 Source 字段，19 个缺）",
+   "artifact": "openspec/specs/wayfinder/spec.md；openspec/specs/decompmoe-skeleton/spec.md；scripts/lint_no_source_field_drift.py",
+   "problem": "governance 11/11 有 Source 字段，wayfinder 35/36（req-34 缺），decompmoe-skeleton 4/23（19 个缺）；20 条 grandfathered 豁免集中在 skeleton（19）与 wayfinder（1）。",
+   "analysis": "本项本身不构成缺陷——登记表的存在正是 req-gov-11 规定的机制，且该 lint 自身治理完备：已补字段、Requirement 消失、指向无 spec 的 capability 的条目均报 stale SOURCE_EXEMPTIONS entry，故登记表无法静默增生。记录本项是因为 20/70 的豁免比例是归档需要知道的当前状态：decompmoe-skeleton 的绝大多数 Requirement 没有可追溯的设计起源反链，因此该 capability 的谱系完整性低于另两份。",
+   "evidence": "@dde0e1d：Source 字段计数 wayfinder 35/36（req-34 @L853 缺）、decompmoe-skeleton 4/23、governance 11/11；SOURCE_EXEMPTIONS 位于 scripts/lint_no_source_field_drift.py:475-498，规模 20（skeleton req-1…11、13…17、19、20、22 共 19 条 + wayfinder req-34）；git show HEAD:scripts/lint_no_source_field_drift.py 的 body 切片按 match 结束偏移实现。三个 Source lint 均 exit 0，独立印证计数。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-021"
+   ],
+   "source_ledger": "B3"
+  },
+  {
+   "ref": "FIX-043",
+   "bucket": "direct-fix",
+   "location": "tests/test_a3_contract_alignment.py:600,601",
+   "artifact": "tests/test_a3_contract_alignment.py",
+   "problem": "该处断言 UR(zeros) == 0.0 是以裸 == 钉定的浮点值，prior finding F-11 自 2026 年起仍逐字存在于同一行，未闭合。",
+   "analysis": "同类问题的规范侧对照：CLAUDE.md §6 第 8 条与 req-gov-1 要求浮点闭式用 pytest.approx(value, abs=...)、整数闭式用裸 ==。本项落在两侧之间——0.0 是浮点字面量但其语义是被定义为精确的退化值，故该断言是否违规取决于 req-gov-1 的二分是否覆盖「定义为精确但以浮点书写」这一形态。该二分未声明这一情形，是 CTX-001 在断言风格上的一例。prior finding 跨议题无闭合记录这一点本身与 CFL-010 是同一模式。",
+   "evidence": "@dde0e1d：B5a §3 记录 F-11 UR(zeros)==0.0 仍在，同行 tests/test_a3_contract_alignment.py:600,601。req-gov-1 的二分规则见 openspec/specs/governance/spec.md L7–L65。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-020",
+    "CFL-010",
+    "CTX-001"
+   ],
+   "source_ledger": "B5a"
+  },
+  {
+   "ref": "FIX-044",
+   "bucket": "direct-fix",
+   "location": "wayfinder/map.md:54（只标注 θ_Voronoi 25.75°，同行的 N_e=64 / Capacity Factor 32x / β schedule 1.0→16 无标注）、:55（只标注 θ_Voronoi≈52°）、:45（A2-2 修订有正文措辞但无 (historical 标记）；wayfinder/tickets/A5-3.md:28（「锁定：(S) Standard MoE Scaling」）对照 :33（已是 4070 MVP）",
+   "artifact": "wayfinder/map.md；wayfinder/tickets/A5-3.md",
+   "problem": "四处 (historical, …) 标注的粒度彼此不一致：有的只覆盖一行中的一个量而放过同一行的其余量，有的只覆盖「事件」而不覆盖被取代的旧值。",
+   "analysis": "三处 supersede 的可追溯性依次递减：A2-2 去 head 索引有正文措辞（A1-1.md:44「A2-2 修订后」）但无 (historical 标记）；A5-3 的 4070 MVP 覆盖最弱，仅由 map.md:55 的 bullet 位置覆盖 :54，而 A5-3.md:28 自身仍写「锁定：(S)」；A4-1 的 γ 梯度界旧值最弱——map.md:67 只记述「修正」这一事件，旧值全仓无存，无法从仓内判断被取代的是什么。这与 req-gov-2 要求的 (historical, <原值>; superseded by …) 格式的意图相悖：格式要求记原值，而最弱的一处恰恰没有原值。",
+   "evidence": "@dde0e1d：wayfinder/map.md 共 109 行，四处 (historical,…) 位于 L54 / L55 / L66（整条 WF-1 entry）/ L67（整条 WF-2 entry）；map.md:45 记 A2-2 去 head 索引 h，wayfinder/tickets/A1-1.md:44 有对应正文；wayfinder/tickets/A5-3.md:28 与 :33 内容如上；A4-1 旧 γ 值经全仓检索无存。解析规则声明：## Decision 小节仅 1/23 存在（A6b-1），决议实际落在 ## Resolution，故一律以 Resolution 指称。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-030",
+    "FIX-023",
+    "FIX-039"
+   ],
+   "source_ledger": "B1"
+  },
+  {
+   "ref": "FIX-045",
+   "bucket": "direct-fix",
+   "location": "openspec/specs/decompmoe-skeleton/spec.md:491（req-19 的 Scenario 1 的一条 - **THEN** 子句，单行 1658 字符；req-19 锚点 @L482、标题 @L484）",
+   "artifact": "openspec/specs/decompmoe-skeleton/spec.md req-19",
+   "problem": "该行同时承载两职：头部是完整的容差公式与其「DISPLAY FORM, not a normative equality」的限定说明，尾部是旧区间界 [1 − 2ε, 1] 的作废标记。全部 1658 字符压缩在一条 THEN 子句内。",
+   "analysis": "这是 FIX-017 中最严重那条悬空引用的成因侧：tests/test_sphere.py:1003 引用的 Scenario 名「Output norm bounded by [1 − 2ε, 1]」正是这一行尾部作废标记所否定的对象，而现行标题为「Output norm equals 1.0 for ‖z‖₂ ≥ ε (and 0 for z = 0)」。作废标记与被作废的标题同处一行，使「旧界仍可达」在文本层面比「旧界已作废」更容易被检索命中。行长度本身还触发 58 个 REQUIREMENT_TOO_LONG 警告中的一部分——即 FIX-011 中 --strict 省略所豁免的那一类。",
+   "evidence": "@dde0e1d：openspec/specs/decompmoe-skeleton/spec.md:491 头部逐字为「the Scenario heading's 'equals 1.0' is a DISPLAY FORM, not a normative equality — the normative claim is the bound below … |pow(2).sum(−1) − 1.0| ≤ γ_{d_c} := (d_c − 1)·u / (1 − (d_c − 1)·u) ≤ d_c·eps where eps = 2.220446049250313e-16 is the float64 unit roundoff」，尾部逐字为「The prior [1 − 2ε, 1] interval bound from the OLD + ε formula is obsolete」；tests/test_sphere.py:1002-1004 引用的是后者对应的标题。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-017",
+    "FIX-011"
+   ],
+   "source_ledger": "B3"
+  },
+  {
+   "ref": "CFL-001",
+   "bucket": "conflict",
+   "location": "openspec/changes/archive/** 中 proposal.md + design.md + tasks.md 顶层制品 @ 34b445a 的行数合计；分歧定位到 openspec/changes/archive/2026-09-23-07-fix-spec-territory-seeding-phase-0/tasks.md",
+   "artifact": ".audit/gradual-review-2026-10-07/_work3/ADJUDICATION-24928.md；openspec/changes/archive/2026-09-23-07-fix-spec-territory-seeding-phase-0/tasks.md",
+   "problem": "同一数字存在三方：审计报告与 A6 均报 24,928 且称其为「唯一能复现该数的约定」，B2 报 25,074（splitlines）/ 24,963（wc-l），主控独立复算判定 B2 正确、A6 错误。",
+   "analysis": "裁定：审计报告的 24,928 不是任何行数约定下的真实值，而是「UTF-8 解码失败即静默跳过该文件」的产物。差值 25,074 − 24,928 = 146 精确定位到唯一文件——15,320 字节、145 个 \\n、零 \\r、无末尾换行、splitlines 得 146 行，而该文件非 UTF-8（offset 32 处 \\xe6\\xae 三字节序列的第三字节被替换为 0x3F）。A6 的 tasks 合计 6,311 = 6,457 − 146 正是被跳过的结果，其 wc-l 24,818 亦同因。关键教训有二：其一，约定消歧做得越精细，错误埋得越深——错误的数值恰好落进某一个「约定格子」里，因而看起来像被验证过；其二，本项的严重性取决于所取 frame：报告给的是 34b445a 的树，而 HEAD 已有 105 个 change 目录（报告 102），故该数字在今日树上无论如何都不成立，但「它是解码错误的产物」这一结论对两个 ref 同真。",
+   "evidence": "@dde0e1d git 对象复算（cat-file blob + splitlines）：proposal 102 文件 / 6,773；design 94 文件 / 11,844；tasks 102 文件 / 6,457；合计 298 文件 / 25,074 splitlines / 24,963 wc-l。proposal 与 design 两项与 A6 逐位相同，分歧仅在 tasks.md。tasks 计数澄清：2026-09-23-07-fix-spec-territory-seeding-phase-0 在 3e6af6e3d（101 目录）时已存在且 tasks 实为 101，101→102 的增量是 2026-10-05-audit-df-list-fact-corrections（由 f4d1260 归档）；A6 的 101-tasks 正是 102 减去被跳过者，与解码解释一致而非陈旧树。全部 786 个受追踪 blob 中恰有 1 个非 UTF-8。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-015",
+    "CTX-001"
+   ],
+   "source_ledger": "A6, B2, ADJUDICATION"
+  },
+  {
+   "ref": "CFL-002",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md §6 L400-402（逐行标注为 未去重求和 / 去重并集 / 包级）与 §8 L458（裸三元组「（75/76/78）」）、§9-3 L468（裸三元组「计数变 76/77/79」）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "同一三元组在报告内部以两种相反顺序出现：§6 标注为（求和, 并集, 包级），§8 与 §9-3 是无标注裸三元组，且只在（并集, 求和, 包级）顺序下成立。",
+   "analysis": "由于求和与并集恰好相差 1，按 §6 自己的标注顺序读 §9 的预测，得 求和=76 / 并集=77 / 包级=79，与代码实际 77/76/79 不符——即「立刻」层的补救若按报告自身的标注惯例执行，会把缺口置换而非闭合。HEAD spec 证实预期的顺序正确：openspec/specs/decompmoe-skeleton/spec.md:36 逐字为「the union size, the un-deduplicated per-module sum, and the package-level __all__ size are 76, 77, and 79」。故 §9 的实质预测正确，缺陷在于两个无标注裸三元组加上与 §6 相反的隐含顺序。严重性 MAJOR：这是一个会让读者得出相反结论的呈现缺陷，且正确预测已在 HEAD 被 spec 追平，掩盖了它。",
+   "evidence": "@dde0e1d：openspec/specs/decompmoe-skeleton/spec.md:36 逐字如上；代码侧经 importlib 实读 13 个子模块 __all__ 得原始求和 77 / 去重并集 76 / 包级 79，唯一跨模块重名为 flops_per_token；openspec/specs/decompmoe-skeleton/spec.md@34b445a L12 逐字为 union 75 / package 78，并明写「MUST NOT: summing the 13 per-module counts without de-duplication yields 76 and is not the expected total」。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-016",
+    "ARC-002"
+   ],
+   "source_ledger": "A7"
+  },
+  {
+   "ref": "CFL-003",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md L3（审计对象 pin 34b445a / 252 commits）、L20-27（六条复现命令）、L510（「本报告所有数值均可按 §0 的命令复现」）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "报告声明被审计对象为 34b445a，给出的六条复现命令无一条 checkout 该 commit，而报告另一处断言所有数值均可按 §0 的命令复现——该断言不成立。",
+   "analysis": "读者逐字执行 §0 克隆到的是比被审计对象新 9 个 commit 的树（origin/HEAD → dev 现为 dde0e1d / 261）。这不是笔误而是断言与步骤的直接矛盾，因此属纯内部矛盾，无需仓库状态即可判定。附带两项：L21 的 git config --global http.sslVerify false 是跨仓库持久的全局 TLS 校验关闭，被写成复现步骤，而全部被测产物（lints / gates / 计数）纯本地执行无需网络（见 ARC-004）；§0 从未提及 CLAUDE.md:32 规定的 uv sync。命令集本身部分不可原样运行：PYTHONPATH=src … 与 for f in …; do … done 仅 POSIX，PowerShell 失败；python3 存在但无 torch。",
+   "evidence": "@dde0e1d：git rev-list --count 34b445a..HEAD = 9，HEAD = dde0e1dfec08c4ebd7051338bd47979d1e0b992b（261 commits，branch dev）；git ls-remote 本地 origin/HEAD 指向 refs/heads/dev。本轮 A7 复核确认未执行该全局 TLS 命令，当前该配置为 unset。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-004",
+    "ARC-003",
+    "ARC-004"
+   ],
+   "source_ledger": "A7"
+  },
+  {
+   "ref": "CFL-004",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md §0 L26（记录审计者自己的 run_gates.py 因 FileNotFoundError: 'openspec' 而失败）对照 §6 L390（「后果：run_gates.py 永远红」）与 §1 L41（「在任何 Linux 机器上都不可能 exit 0」）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "F-02 的标题结论架在报告自己记录为「未能取得」的证据上：报告实测到的证据是独立 lint 的 section 5 输出，从未观测过 run_gates.py 因 lint 而红；同时在审计者本机上 run_gates.py 出于完全不同的原因（缺 openspec CLI）也不可能 exit 0。",
+   "analysis": "推理链本身成立——独立 lint exit 1 时 run_gates 必然红——但它被赋予与周边测量相同的实测可信度，这是全文最薄弱的证据链。缺陷侧与后果侧的处置不同：F-02 的两个源码缺陷（lint_pointer_detector.py 的路径拼接与 len(live) > 0）在 HEAD 逐字存活且报告正确，但后果不兑现——HEAD 实测 run_gates.py exit 0。报告的「永远无法成立」在 baseline 上即已错（把 live 误读为 live_actionable），不是时效问题。严重性因此分层：作为「门禁永久不可用」的告警是 TIME-INVALID，作为「门禁存在潜伏缺陷」的结论仍然成立。",
+   "evidence": "@dde0e1d：python scripts/run_gates.py 实测 exit 0、GATE OK、493 passed 1 skipped；五个 lint 逐个实跑全 exit 0。缺陷侧 git log 34b445a..HEAD -- scripts/lint_pointer_detector.py 为 0 commit、git diff HEAD -- 该文件为空，:345 与 :336-337 逐字未变（见 FIX-008 / FIX-010）。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-008",
+    "FIX-009",
+    "FIX-010",
+    "CFL-003"
+   ],
+   "source_ledger": "A7, A8"
+  },
+  {
+   "ref": "CFL-005",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md L40 与 L466（「全仓」表述）对照 §4.3 L218（对 tests/ 的限定 49 处，正确）；反例在 src/decompmoe/sphere.py:514",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "「全仓 49 处 torch.allclose 都没有显式 rtol」字面为假：第 50 处存在于 src/decompmoe/sphere.py:514，它确实传了 rtol=0.0。",
+   "analysis": "报告对 tests/ 的限定（49 处）是正确的，错的是「全仓」这一无限定表述。该反例的存在使报告最有判别力的一条 finding 在字面上不成立——而它偏偏是全仓唯一一处正确处理 rtol 的地方，因此反例不是边角料。需要注意的是本项与 FIX-001 并存时的读法：FIX-001 在 tests/ 侧独立成立（49/0），不因 src/ 侧的 50/1 而失效；但任何以「全仓未声明 rtol」为前提的推理（例如据此断言该模式完全未被意识到）会被这一反例削弱。",
+   "evidence": "@dde0e1d 本轮 git blob 复核：src/decompmoe/sphere.py:514 逐字为 if not torch.allclose(norms, torch.ones_like(norms), atol=1e-6, rtol=0.0):（该行同时是全仓唯一的运行时不变式检查）。tests/ 侧 allclose( = 49、含 rtol 的 = 0，两者与报告一致。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-001"
+   ],
+   "source_ledger": "A7, B4"
+  },
+  {
+   "ref": "CFL-006",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md:224（称 req-7 与 req-33 并列为两条梯度界）；实际：openspec/specs/wayfinder/spec.md:140（req-7 内两条界并列）与 :729-733（req-33「Phase 2 β Box Equality」）；openspec/specs/decompmoe-skeleton/spec.md 的 req-7 为「C Extraction Four-Step Pipeline」",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "报告把 ‖∂logit/∂c_i‖₂ ≤ 32 归给 req-33，而该界在整个 live spec 树中仅出现于 wayfinder/spec.md:140 的 req-7 内；req-33 是 Phase 2 β Box Equality，与梯度无关。skeleton 的 req-7 更是无关的另一个主题。取等 Requirement 实为 wayfinder req-30。",
+   "analysis": "这是可验证的误引：被引编号存在且语义完全不同，故读者按报告去 req-33 查不到任何梯度内容。这与 CFL-005 是相反方向的缺陷——前者是「范围说大了」，本项是「编号指错了」。两者共同说明报告在引证 spec 时未逐条核对编号与主题的对应。取等条件被归入 req-33 这一错引，正是 FIX-007 所记三个子缺陷的载体（req-30 / wayfinder/spec.md:778）未被正确归位的前因。",
+   "evidence": "@dde0e1d：openspec/specs/wayfinder/spec.md:140（req-7 内含两条界并列，‖∂logit/∂c_i‖₂ ≤ 32 全树仅此一行）；:729-733 req-33 标题为「Phase 2 β Box Equality」；:776-788 为 req-30。openspec/specs/decompmoe-skeleton/spec.md 的 req-7 标题为「C Extraction Four-Step Pipeline」。本轮经 git show HEAD:openspec/specs/wayfinder/spec.md 逐行复核确认。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-007",
+    "FIX-019"
+   ],
+   "source_ledger": "A2"
+  },
+  {
+   "ref": "CFL-007",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md §7:429（「4 个 lint 脚本」）对照 §6:353-359 的五行表与 §8:455（「5 个」）",
+   "artifact": ".audit/DecompMoE-逐级review.md；openspec/changes/（更早 commit 9c5b0a7 的 change 记录）",
+   "problem": "「4 个 lint」有两种互不相容的成因解释同时成立：A5 归因于陈旧上下文泄漏（更早 commit 9c5b0a7 当时确为 4 个 lint，该 change 记录渗入散文，而 §0 的实测循环跑的是 5 个）；A6 归因于报告自身自相矛盾（§7:429 写 4、§7:455 写 5、§6:353-359 表格列 5，无需外部假设即成立）。真值为 5。",
+   "analysis": "两解释并存而非互斥，且都自足：前者解释 §7 为何与 §0 的实测不符，后者解释 §7 内部两个数字为何并存。报告 §7 与 §6 因此自相矛盾这一点在两个解释下都成立，所以归因不影响缺陷的存在性，只影响成因。本项严重性 MINOR（数字本身有正确版本并存），但它与 CFL-013 是同一族问题的两个实例：报告的分节在同一议题上给出了互不相容的数值且未标注哪一节权威。",
+   "evidence": "@dde0e1d：git ls-tree 34b445a -- scripts 得 5 个 lint_*.py，真值为 5；git log 显示 9c5b0a7 时为 4 个。审计报告 §7:429 与 §6:353-359 / §8:455 的并存经 A7 独立复核确认。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-013",
+    "CFL-017"
+   ],
+   "source_ledger": "A5, A6, A7"
+  },
+  {
+   "ref": "CFL-008",
+   "bucket": "conflict",
+   "location": ".audit/audit-verification/README.md:51（「A+ (100.00% pass rate): 4 维度审计 87/87 PASS」）；.audit/spec-math-audit/README.md:145（「80.3% (53/66)」）",
+   "artifact": ".audit/audit-verification/README.md；.audit/spec-math-audit/README.md",
+   "problem": "两个 README（同为 2026-09-24、同一批材料）给出互斥的综合评级：分母 87 对 66，结论 100% 对 80.3%，无交叉引用、无优先级声明。",
+   "analysis": "两者的不可并读性在于：一个给出 100% 通过，另一个在同一材料上给出 20% 缺陷率。读者无法判断哪个是最终裁定，也没有制品记录二者的关系。这与 CFL-017（四个并存基线）、CFL-009（四个并存计数）同源——`.audit/` 内缺少单一权威与对账步骤，且整树不在版本控制内（FIX-037）使这些分歧无法通过 diff 收敛。同一日另一个维度亦有冲突：spec-math-audit 记「tests/ 数学原理约束 15/15 = 100%」，audit-verification 记「tests 数学原理 16/16」，分母 15 对 16 且均称 100%，无法判断是加了一个测试还是一个数错。",
+   "evidence": "文件系统实测：.audit/audit-verification/ 2 文件 / 2,421 行，mtime 09-20 → 09-24；.audit/spec-math-audit/ 12 文件 / 4,761 行，mtime 09-04 → 09-25。两 README 的评级文本逐字如上。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-027",
+    "FIX-037",
+    "CFL-017"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "CFL-009",
+   "bucket": "conflict",
+   "location": ".audit/wayfinder-opsx-code-review/lists/opsx-changes.md:40（声明 23/72/13 = 108）、:110（表合计 108）、:1922（称 rebaseline 后为 23/75/19 = 117，并称「本文件 108 条口径」）、:2000-2012（owner 驳回 F-1）；.audit/reviews/_states_opsx-changes.txt（22:52 记 23/74/12 = 109）",
+   "artifact": ".audit/wayfinder-opsx-code-review/lists/opsx-changes.md",
+   "problem": "同一个「基线」三态字段在同一议题内有四个互不相容的数字；F-1 被正式提出后，owner 在 :2000-2012 驳回它（理由是单位应为「基线:」字段行而非 ### 块，且 109 在两种口径下都不可复现），但 finding 与驳回两段文本同时留在文件里。",
+   "analysis": "四数的差异不在错误与正确之间，而在两种计数单位（### 块 vs 基线: 字段行）与两个文件时刻（22:52 的 _states_*.txt vs 23:51 的交付版）之间的组合未对账。机械根因见 FIX-038：_count_entries.py 会覆写 _states_*.txt，故该文件记录的计数反映的是 22:52 的文件版本而非 23:51 的交付版本。驳回本身可能正确，但驳回与 finding 并存且互不引用，使读者无法判断该条目已关闭还是仍在争议中。同类的第 5.6 条：direct-fixes.md 称「unverifiable 8 处」，而其自录 _states_direct-fixes.txt 为 []，根因是 _count_entries.py:29 只数反引号包裹的字面量，而 direct-fixes.md 在 L43,51,59,67,75,84,141,169 不加反引号。",
+   "evidence": "文件系统实测：lists/opsx-changes.md mtime 2026-10-03 23:51；_states_opsx-changes.txt 为 22:52 版本；context/*.md 的 mtime 为 10-01 14:39–15:09，其中无 allclose/rtol 命中。_count_entries.py:29 只统计反引号字面量。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-038",
+    "FIX-036",
+    "CFL-011",
+    "FIX-022"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "CFL-010",
+   "bucket": "conflict",
+   "location": ".audit/spec-math-audit/findings/a020a4b747bb25eb0.json:159-161（mtime 2026-09-04）、:167-171；.audit/spec-math-audit/audit-report.md:381（2026-09-04 22:41）；.audit/spec-math-audit/README.md:144",
+   "artifact": ".audit/spec-math-audit/**",
+   "problem": "同一制品类（torch.allclose with explicit closed-form expected）在 2026-09-04 被记为「gap: None — torch.allclose with explicit closed-form expected is equivalent to pytest.approx for tensor assertions.」、recommended_test 为「No change.」，并被 audit-report.md:381 归入「全部 gold-standard pattern（CLAUDE.md §3）」的无缺陷类、README.md:144 给出该维度 15/15 = 100%；而在 2026-10-03 记为 F-9 MEDIUM、2026-10-07 记为 F-01 CRITICAL。",
+   "analysis": "该记录不登记任何张力：读 09-04 裁定的人会把它当权威从而关闭该条目。更早一个月的一轮把这条规则当作正面样板，而其后发现它正是 CRITICAL 缺陷的载体。后果是「无缺陷裁定不承载重量」——本轮最有效的两条判别力证据都来自曾经被判为干净的模式。这与 CFL-014（散文 0 项算错 vs JSON 2 MISMATCH）是同一形状：一轮的散文结论与其自录机读证据相反，而散文未被更正。",
+   "evidence": "文件系统实测：findings/a020a4b747bb25eb0.json mtime 2026-09-04，:159-161 逐字含 gap 与 recommended_test 字段；audit-report.md:381 将这些 allclose 复现称为 gold-standard；README.md:144 维度 4 记 15/15 = 100%。本轮复跑：tests/ 中 allclose( = 49、含 rtol 的 = 0；git log -S \"rtol=0\" -- tests/ 为空。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-001",
+    "FIX-043",
+    "CFL-014"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "CFL-011",
+   "bucket": "conflict",
+   "location": ".audit/wayfinder-opsx-code-review/README.md:7（「本议题不做任何新发现」）与 :56-60（五项免责声明）；.audit/wayfinder-opsx-code-review/lists/opsx-changes.md:2014-2027 与 :2025（mtime 23:51 > README 23:35）",
+   "artifact": ".audit/wayfinder-opsx-code-review/README.md；.audit/wayfinder-opsx-code-review/lists/opsx-changes.md",
+   "problem": "README 断言该议题不做任何新发现、不重新 review、不验证已修复或仍存在；16 分钟后（按 mtime）被重生成的 lists/opsx-changes.md 推翻——它逐字导入后一轮的 F-8 / F-9 等 6 条未修发现，并在 :2025 记入一次发生在 README 自身范围声明之后的新裁决（「用户已预先裁决 F-9 的修法」）。",
+   "analysis": "被推翻的不是一句措辞而是整个范围声明的形式：该议题随后确实做了新发现，且这些发现比其宣称的范围更重要。起作用的机制与 FIX-022 相同——一次 import 副作用触发的重生成把不属于该议题的内容写进了该议题的清单，而 README 的 mtime 早于它，因此按时间序 README 看起来是权威的。附带后果：一个范围声明与被它约束的产物之间没有任何对账步骤，因此这类推翻只能靠读者自己去比 mtime 发现。",
+   "evidence": "文件系统实测：README.md mtime 2026-10-03 23:35；lists/opsx-changes.md mtime 2026-10-03 23:51，:2014-2027 逐字导入 F-8 / F-9，:2025 记入新裁决。context/*.md（10-01 14:39–15:09）无 allclose / rtol 命中，说明该问题只经由这次重生成进入本议题。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-022",
+    "FIX-028",
+    "CFL-010"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "CFL-012",
+   "bucket": "conflict",
+   "location": "openspec/changes/2026-09-26-followup-spec-wording-bugs-after-precision-disclosure 与 openspec/changes/fix-review-findings-voronoi-precision-and-lineage（两目录 @34b445a 与 HEAD 均 0 个受追踪文件，被 .gitignore 排除）；核查方早期断言「报告 §6 称 2 个未归档 change、实为 4」",
+   "artifact": "openspec/changes/**；.audit/DecompMoE-逐级review.md §6",
+   "problem": "本轮核查方早期把报告的「2 个未归档 change」判为错（实为 4），该判定不成立——git ls-files 实测 34b445a 上受追踪的 active change 恰为 2 个，报告正确；核查方用文件系统 walk 把两个不被追踪的目录也计入才得出 4。",
+   "analysis": "记录本项是因为它是一个已解决的冲突，且其教训本身是本轮的资产：审计数字必须声明计数口径（受追踪 vs 文件系统）。这条教训同时适用于核查方自身，也适用于 FIX-035 那 69 处指向空壳目录的引用——后者之所以检出困难，正是因为引用者读文件系统而真相在 git。本项严重性 INFO，因为结论对报告有利且分歧已闭合；但保留它是为了让归档不把这次误判作为发现记入。",
+   "evidence": "@dde0e1d：git ls-files 实测 34b445a 上 2026-10-04-a8-doc-closure 有 4 个受追踪文件、2026-10-04-phase2-gamma-reset-ramp-closure 有 6 个；另两个同名前缀目录在 34b445a 与 HEAD 均为 0 个受追踪文件；git check-ignore 确认被 .gitignore 排除，故 git status --porcelain 无 ?? 条目。",
+   "severity": "INFO",
+   "crossrefs": [
+    "FIX-035",
+    "CTX-001"
+   ],
+   "source_ledger": "A7, B2"
+  },
+  {
+   "ref": "CFL-013",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md L494（把治理层 item 15 的义务 8/9 声明为立刻层 item 1 即 F-01 的阻塞项）与 :472（立刻层 item 4 已提出与义务 9 相同的 req-gov-1 一般规则）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "报告的 §9 分档不自洽：item 4 已提出 req-gov-1 的一般规则，而 item 1（49 处 allclose 改动）被声明为受 item 15 的 lint 落地阻塞，故 item 4 与 item 1 指向同一件事却分处两层，item 1 的改动在 item 15 落地前不受任何强制。",
+   "analysis": "F 轴上自洽——F-03 的处方已由 commit c928fc0 执行——所以矛盾只在「立刻层 vs 阻塞」的依赖图上。它与 CFL-007（§7 的 4 与 5）、CFL-002（三元组的两种顺序）构成同一族：报告在同一议题上给出互不相容的数值或依赖关系且未标注哪一节权威。本项严重性 MINOR，但它使读者无法据 §9 判断 49 处 allclose 的改动究竟被什么阻塞——而这是报告判别力最强的一条 finding 的执行前提。",
+   "evidence": "@dde0e1d：报告 :472 与 :494 的依赖声明如上；F 轴的 self-consistency 经 c928fc0 归档核实（gamma_reset_for_phase2 现声明于 openspec/specs/decompmoe-skeleton/spec.md:32,35 与 openspec/specs/wayfinder/spec.md:673）。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-007",
+    "CFL-002",
+    "FIX-001",
+    "FIX-020"
+   ],
+   "source_ledger": "A7"
+  },
+  {
+   "ref": "CFL-014",
+   "bucket": "conflict",
+   "location": ".audit/reviews/2026-10-03-*.md:23,111（「96 项…0 项算错」「没有发现算错的算式」）对照 .audit/reviews/_verify_numbers.json",
+   "artifact": ".audit/reviews/2026-10-03-*.md；.audit/reviews/_verify_numbers.json",
+   "problem": "散文断言 96 项数值断言零错误，而该轮自录的 JSON 为 94 OK + 2 MISMATCH（beta/counterfactual_gamma 与 beta/cf_-6.7836_beta，均标 tol:\"exact\"，末位差）。",
+   "analysis": "散文断言了一个平坦的零而其自录证据记录了两个失配，且两者未被对账。这是 CFL-010 的同一形状在同一轮内的另一次出现：机读证据与散文结论相反，而散文未被更正。严重性 MINOR（两个失配都是 exact 容差下的末位差，不改变任何结论），但它说明「机读件已落盘」不等于「散文已据其更正」。附带记录：spec-math-audit 同日同构的 5.9 条——Phase-4 的 36 条 finding 无 JSON，Phase 6 三票复验被跳过，而 audit-workflow.js L339-366 / L320-404 无条件运行它，故全部 86 条落盘 finding 均属「未验证 raw findings」，36 条仅靠散文。",
+   "evidence": "文件系统实测：.audit/reviews/_verify_numbers.py 271 行，96 项数值断言，mp.dps=50 + 精确整数闭式，落盘 _verify_numbers.json 含 94 OK / 2 MISMATCH。spec-math-audit/audit-report.md:126-128,142,549-553 自记该数据完整性缺陷。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-010",
+    "ARC-009",
+    "FIX-038"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "CFL-015",
+   "bucket": "conflict",
+   "location": ".audit/spec-math-audit/README.md:144（「tests/ 数学原理约束 | 15 | 15 | 100%」）对照 .audit/audit-verification/README.md（「tests 数学原理 | 16/16」）",
+   "artifact": ".audit/spec-math-audit/README.md；.audit/audit-verification/README.md",
+   "problem": "同一计划、同日，两个 README 对「tests 数学原理」这一维度的分母一个记 15 一个记 16，且均称 100%。",
+   "analysis": "与 CFL-008 是同一冲突的第二个维度：不仅综合评级互斥（87/87 对 53/66），连分维度的分母也不一致。无法判断是加了一个测试还是一个数错，因为两侧都只给最终比例而不给构成。这一条与 CFL-008 归为一组，但在归档中单列，因为它指向的具体对象（tests 的数学原理覆盖）恰是 CLAUDE.md §6 第 8 条与 req-gov-1 的守护对象，因此分母不一致的后果不止于记录失真。",
+   "evidence": "文件系统实测：spec-math-audit/README.md 与 audit-verification/README.md 两处第 4 维文本逐字如上，mtime 同为 2026-09-24 一带。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-008",
+    "FIX-020"
+   ],
+   "source_ledger": "B5a"
+  },
+  {
+   "ref": "CFL-016",
+   "bucket": "conflict",
+   "location": "本轮核查方简报对工作树两处改动的表述（「整文件 CRLF 转换，对 git diff 不可见」）对照 src/decompmoe/gating.py:33-48 与 wayfinder/tickets/WF-1.md:17,62 的 git diff --stat（15 ++++++------ 与 4 ++--）",
+   "artifact": "src/decompmoe/gating.py；wayfinder/tickets/WF-1.md",
+   "problem": "简报陈述不成立：CRLF 转换确实存在（gating.py 66/66 行、WF-1.md 113/113 行带 \\r），但它与真实的实质内容改动并存，且内容改动被 git diff 完整显示。",
+   "analysis": "该冲突之所以值得单独记录，是因为它若成立会支撑一个更强的结论——「工作树无内容改动，因此所有 src/ 结论可直接采信」。实测否定了该结论的一半：已提交的 src/decompmoe 自 34b445a 起 0 commit，故已提交侧的 src/ 结论有效；但工作树的 gating.py 已变，故任何以工作树为源的 src/ 读数无效。这是 CT-001 的一个具体实例——同一个对象（工作树的两个文件）在不同读取路径下呈现为两种事实。",
+   "evidence": "@dde0e1d：git status --porcelain 恰两行；git diff --stat 为 gating.py 15 ++++++------、WF-1.md 4 ++--；字节计数 gating.py 磁盘 crlf=66 / lf=66，HEAD crlf=0 / lf=63，WF-1.md 磁盘 crlf=113 / lf=113，HEAD crlf=0 / lf=113，对照 src/decompmoe/config.py 磁盘 crlf=0；core.autocrlf = false。git log 34b445a..HEAD -- src/decompmoe/ 为空。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-039"
+   ],
+   "source_ledger": "B4"
+  },
+  {
+   "ref": "CFL-017",
+   "bucket": "conflict",
+   "location": "仓内三个并存基线：6593a06（2026-09-30 consolidation）、fa2f0dc（10-03 reviews 轮）、34b445a（10-06 逐级 review）；另有仓外 f8e5b26（.audit/spec-math-audit/audit-report.md:19）",
+   "artifact": ".audit/**",
+   "problem": "四个基线在四个不同位置并存，无任何制品声明哪个优先；每个基线对应的 file:line 集合都是各自 pin 态，因此跨议题引用的数字在没有声明基线的前提下不可比对。",
+   "analysis": "后果可具体化：.audit/wayfinder-opsx-code-review 的全部 file:line 是 6593a06 态（FIX-028 的 265 vs 412 与 30 vs 84 漂移即由此而来），.audit/reviews 是 fa2f0dc 态，.audit/DecompMoE-逐级review.md 是 34b445a 态，而本轮 15 份 ledger 是 dde0e1d 态。四个态相差最多 84 个 commit，因此「某事实在 .audit/ 中记为 X」这一引用不携带它所属的树。仓外基线 f8e5b26 更远，且其证据本身在仓外（见 CTX-010）。本项与 CFL-008 / CFL-009 是同一缺失（无权威、无对账）的三个投影。",
+   "evidence": "git 实测：git rev-list --count 6593a06..HEAD = 84；6593a06..34b445a = 75；34b445a..HEAD = 9；fa2f0dc 为 10-03 reviews 轮的基线（文件系统 mtime 佐证）；f8e5b26 记录于 .audit/spec-math-audit/audit-report.md:19（仓外）。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-028",
+    "CFL-008",
+    "CFL-009",
+    "FIX-037"
+   ],
+   "source_ledger": "B5a, B5"
+  },
+  {
+   "ref": "CFL-018",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md §4.1（governance 行占比 34.6%、函数占比 45.5%）对照 tests/test_a3_contract_alignment.py 的归类",
+   "artifact": ".audit/DecompMoE-逐级review.md；tests/test_a3_contract_alignment.py",
+   "problem": "报告按 import 规则把 tests/test_a3_contract_alignment.py（655 行 / 33 函数）归入数学侧，而该文件的主题是 spec 交叉引用与 anchor 对齐（治理侧）。改按主题归类使 governance 行占比从 34.6% 升至 40.4%、函数占比从 45.5% 升至 52.8%。",
+   "analysis": "重要之处在于该规则差异使报告自己的论点更强而非更弱——报告用它论证治理层占比被低估，而按主题归类给出更高的占比。但报告的 headline 数字（3,861 / 7,307 / 11,168 / 205 / 246）在 34b445a 上按报告自己的 import 规则逐位复现，故数字本身正确、可争议的只是分类规则未在报告中声明。需要指出：三个数字的总计与函数总计都自洽（7307+3861 = 11,168；246+205 = 451），故争议不触及任何加总结论。本项与 CFL-019 是同一问题的两处投影。",
+   "evidence": "@dde0e1d：tests/test_a3_contract_alignment.py 655 行 / 33 函数，含 4 次 import decompmoe 与 31 处 pytest.approx；A5 的主题规则判其为 governance，得行占比 40.4% / 函数占比 52.8%。报告的 import 规则得 34.6% / 45.5%。总计 11,168 行、451 函数在两规则下相同。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-019",
+    "CTX-001"
+   ],
+   "source_ledger": "A5, B4"
+  },
+  {
+   "ref": "CFL-019",
+   "bucket": "conflict",
+   "location": "tests/ 全 23 个测试文件的治理 / 数学分类：Rule D（先声明后套用，机械可复算）、Rule I（import-based）、Rule S（subject-matter）",
+   "artifact": "tests/**",
+   "problem": "三套分类规则并存，对同一批文件给出三个 governance 行占比：Rule D 37.8%（4,372 行 / 221 函数）、Rule I 36.8%（4,263 / 215）、Rule S 42.5%（4,918 / 248）。无制品声明哪一套是权威。",
+   "analysis": "三规则的两处分歧都可定位且都不是随机噪声：D↔I 唯一分歧是 tests/test_contracts.py（109 行 / 6 函数，import 了 decompmoe 但全为 inspect/AST 结构断言，三类数值断言各 0 次）；S↔I 唯一分歧是 tests/test_a3_contract_alignment.py（import 4 次、31 处 pytest.approx，但几乎全是对 signature/AST 探针的形状断言）。Rule D 的机械谓词识别不了「对一个 AST 探针断言 pytest.approx」这层语义，故它的 37.8% 介于 I 与 S 之间而非等于二者之一。这条与报告的 §4.1（见 CFL-018）是同一分类对象的两个尺度。",
+   "evidence": "@dde0e1d：B4-code §5 实测三规则分别为 Rule D 8 文件 / 4,372 行 / 221 函数、Rule I 7 文件 / 4,263 行 / 215 函数、Rule S 8 文件 / 4,918 行 / 248 函数；测试函数计数口径为 AST 顶层以 test_ 开头的 FunctionDef，已用 grep -c '^def test_' 独立复核完全一致。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-018",
+    "CTX-001"
+   ],
+   "source_ledger": "B4"
+  },
+  {
+   "ref": "CFL-020",
+   "bucket": "conflict",
+   "location": "tests/ 的三处计数：AST 顶层 def test_ 共 461；pytest 收集 494；报告 §4.1 分类表的总函数数 451",
+   "artifact": "tests/**；.audit/DecompMoE-逐级review.md",
+   "problem": "「测试数量」在同一树内有三个互不相容的值：461（AST def test_）、494（pytest 收集）、451（报告治理+数学分类的合计）。差额 33 来自 5 个文件的 parametrize；451 与 461 的差额 10 的来源在报告侧未说明。",
+   "analysis": "本项本身不是缺陷而是「未声明测量约定」的一例（CTX-001 的第 10 例）：三个数各自都对，但没有一处记录哪一个是哪一个口径下的哪一个。这在 gate 与报告之间尤其有害，因为 run_gates.py 跑的是 pytest 收集数 494，而任何按 AST 数的静态陈述都会与门禁结果差 33。与 CFL-018 / CFL-019 合起来看，本轮的计数口径分歧构成了一个统一的成因族。",
+   "evidence": "@dde0e1d：pytest 实跑 493 passed + 1 skipped = 494 收集；AST 顶层 def test_ = 461（已用 grep -c '^def test_' 独立复核一致）；报告 §4.1 表为 246 + 205 = 451。差额 33 来自 5 个文件的 parametrize。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CFL-018",
+    "CFL-019",
+    "CTX-001"
+   ],
+   "source_ledger": "B4, A5"
+  },
+  {
+   "ref": "CFL-021",
+   "bucket": "conflict",
+   "location": ".audit/gradual-review-2026-10-07/_work/verify_grad_bounds3.py:120-122（上一轮被中断 agent 的草稿）对 .audit/DecompMoE-逐级review.md 的引述",
+   "artifact": ".audit/gradual-review-2026-10-07/_work/verify_grad_bounds3.py",
+   "problem": "核查方的 prompt 称「审计报告称因子 2 来自 logit 值域 2β」，而该句不在报告中；报告对 15.95 的唯一表述在 :503（31.9·σ'(0)·2 的紧界），且该说法正确。「logit 值域 2β」一语只存在于上一轮被中断 agent 的草稿里，该 agent 自撰引文后又推翻之。",
+   "analysis": "这是本轮内部材料之间的冲突，且结论方向对报告有利——错的是把草稿当原文转述的一方。记录它的理由是它示范了一个具体的失效模式：上一轮 agent 在草稿中写下对被审计对象的引文，随后自己推翻，但推翻只发生在草稿内，没有作为独立记录落盘，因此下一轮读到该草稿时会把已被推翻的说法当作原文。本项与 FIX-039（工作树持有未提交的方向性改动）同属「过程材料与结论材料未分离」的一类。",
+   "evidence": "@dde0e1d：A2 对 .audit/DecompMoE-逐级review.md 穷尽搜索后确认该句不在报告中；报告 :503 逐字为「15.95 不是拍脑袋的数，是 31.9·σ'(0)·2 的紧界」。反事实核验：若为 β(C·c)（去掉 −1）则上界为 7.975 而非 15.95，即 2 实为 ‖C·c−1‖_max = 2（对跖时）。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-039",
+    "CTX-010"
+   ],
+   "source_ledger": "A2"
+  },
+  {
+   "ref": "CFL-022",
+   "bucket": "conflict",
+   "location": ".audit/DecompMoE-逐级review.md 关于 d_c=2 时 cap 面积偏差「< 6e-16」的断言；实测数学层 1.1977e-43，本仓 float64 实现层 1.500e-12（超界约 2500 倍）",
+   "artifact": ".audit/DecompMoE-逐级review.md；src/decompmoe/sphere.py",
+   "problem": "同一断言在两个测量 frame 下给出相反的真值：60 dps 数学层富余 28 个数量级（CONFIRMED），本仓 float64 实现层超界约 2500 倍（REFUTED）。报告未声明该断言属于哪一 frame。",
+   "analysis": "本项的严重性完全取决于所取 frame，这是本轮唯一一项 frame 依赖达到真值反转的记录。偏差分布显示 1.5e-12 来自求积而非表示：偏差全部集中在 π/2 以下最后约 1e-6 rad（π/2−0.1 → 6.11e-16；π/2−0.01 → 2.78e-15；π/2−0.001 → 1.98e-14；π/2−1e-6 → 1.41e-11），而纯 float64 表示地板仅 5.55e-17。因此两种读法都不算「报告算错了」：若该断言被理解为关于数学层的陈述则成立，若被理解为关于本仓实现的陈述则不成立——而仓库中恰好存在该实现，故缺 frame 声明使一个会被读者当作实现保证的断言实际不成立。相关但独立的确认：src/decompmoe/sphere.py 的反射分支与归一化无结构缺陷，_cap_area(π,16) = 1.0 精确。",
+   "evidence": "@dde0e1d：mpmath 60 dps 三路独立交叉（tanh-sinh 求积 Q / 自写 ₂F₁ 级数 S / mpmath betainc M，互差 ≤ 3.4e-56）测得 d_c=2 偏差 1.1977e-43；对 src/decompmoe/sphere.py 的 float64 实现复测得 1.500e-12。偏差分布四点在 π/2 以下依次为 6.11e-16 / 2.78e-15 / 1.98e-14 / 1.41e-11；float64 表示地板 5.55e-17。src/decompmoe/ 自 34b445a 起 0 commit，故实现层结论对 HEAD 有效。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CTX-001",
+    "CTX-008"
+   ],
+   "source_ledger": "A1"
+  },
+  {
+   "ref": "ARC-001",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md 关于 θ_Voronoi(16,16) 的弧度值（1.1735474259197165）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "报告值 1.1735474259197165 的第 16 位有效数字有误；精确值为 1.17354742591971747004，即报告值在最后一位偏低。其余各项（度数 67.2393145636414409、versine 0.613117058253963306、θ_Voronoi(64,16) 的 1.02050682478371321196 / 58.4707340244033651 / 0.477065985412646821）均逐位相符。",
+   "analysis": "属末位有效数字级，判为 MINOR。值得记录的一个对照：openspec/specs/wayfinder/spec.md 中的 canonical 字面量反而是正确的，即报告的末位误差没有传导进 spec。相关的仓库侧确认：根残差 |G(θ) − 1/N_e| 在 (16,16) 为 3.89e-62、(64,16) 为 2.19e-62，已达工作精度地板。",
+   "evidence": "@c67957b（259 commits）与 @dde0e1d 两次 mpmath 60 dps 三路独立交叉复算（tanh-sinh 求积 Q / 自写 ₂F₁ 级数 S / mpmath betainc M，互差 ≤ 3.4e-56）结果一致。src/decompmoe/ 自 34b445a 起 7 个 commit 零改动，故该结论对当前 HEAD 有效。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "CTX-009"
+   ],
+   "source_ledger": "A1"
+  },
+  {
+   "ref": "ARC-002",
+   "bucket": "direct-fix",
+   "location": "src/decompmoe/ 中不存在 versine；src/decompmoe/ 中不存在 θ_{1/e}（grep acos src/ 为空）；θ_{1/e} 的唯一可执行处为 tests/test_sphere.py:251；定义在 openspec/specs/wayfinder/spec.md:263 与 :251/:280-281、openspec/specs/decompmoe-skeleton/spec.md:115",
+   "artifact": "src/decompmoe/**；openspec/specs/wayfinder/spec.md；openspec/specs/decompmoe-skeleton/spec.md",
+   "problem": "报告称为「球面几何自洽」所依赖的两个量在 src/ 中均无实现：versine 由 θ 算 1−cos 替代（差 3.26e-14），θ_{1/e} 只作为测试字面量存在。",
+   "analysis": "这不是缺陷而是位置事实，归档需要知道的是：MVP 配置的几何自洽判据（θ_Voronoi(16,16) = 67.24° > θ_{1/e}(β=16) = 20.36°）在 src/ 中没有任何一处以可执行形式求值，它完全由 tests/test_sphere.py:251 的一个断言承载。因此该不变量在 src/ 层面的守护力等于零——src/ 中唯一与 chord 距离相关的量是 squared_chord，而 versine 与 θ_{1/e} 都只是它的旁支表述。数值侧全部确认：θ_{1/e}(β=16) = 0.355421201690223492738454683273 rad = 20.3641348063178067525910491309 deg，闭合校验 cos θ = 0.9375 = 15/16 精确；余量 θ_V − θ_{1/e} = 0.8181262242294939 rad = 46.8751797573236°，比值 3.30185。",
+   "evidence": "@c67957b 与 @dde0e1d：grep acos src/ 为空；versine 全仓仅在测试中以 1−cos 形式出现，差 3.26e-14；θ_{1/e} 的唯一可执行处为 tests/test_sphere.py:251。支撑值 β=32 → 14.3615115629165626°、β=64 → 10.1417933656798648°、β=2 → 60.0° 精确。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-020"
+   ],
+   "source_ledger": "A1"
+  },
+  {
+   "ref": "ARC-003",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md §0 的复现表（Python 3.11、torch 2.14.1+cu130、openspec CLI 未安装、pytest 1 failed 482 passed 1 skipped、lints 4 PASS / 1 FAIL exit 1、run_gates.py FileNotFoundError）",
+   "artifact": ".audit/DecompMoE-逐级review.md；pyproject.toml",
+   "problem": "报告的运行环境与仓库声明不符：Python 3.11 vs 仓库 requires-python = \"~=3.13.0\"；torch 2.14.1+cu130 vs 仓库钉 torch==2.12.1；openspec CLI 未安装。§0 的失败行由此而来。",
+   "analysis": "这是报告 §0 全部失败观测的根因，因此 CFL-004（run_gates 永远红）的证据薄弱与本项同源——审计者本机缺 CLI，run_gates 在本机失败的原因与门禁覆盖面无关。本机实测全部相反：Python 3.13.16、torch 2.12.1+cu130、openspec 1.14.1、pytest 493 passed 1 skipped exit 0、lints 5/5 exit 0、run_gates GATE OK exit 0。附带一条对归档有用的独立事实：openspec validate --specs（不带 --strict）exit 0，而 run_gates.py:779 刻意跑的正是这个——见 FIX-011。",
+   "evidence": "@dde0e1d 本机实测：Python 3.13.16（venv）、torch 2.12.1+cu130（CPU-only host）、openspec 1.14.1（scoop/persist/bun/bin/openspec.exe）、pytest -q -p no:cacheprovider → 493 passed 1 skipped 2 warnings in 32.62s exit 0、五个 lint 逐个 exit 0、python scripts/run_gates.py → GATE OK exit 0。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-003",
+    "CFL-004",
+    "FIX-011"
+   ],
+   "source_ledger": "A5, B5"
+  },
+  {
+   "ref": "ARC-004",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md §0 L21（git config --global http.sslVerify false）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "报告把关闭跨仓库持久 TLS 证书校验写成一条复现步骤，而全部被测产物（五个 lint、run_gates.py、各项计数）纯本地执行，无需网络。",
+   "analysis": "性质是安全完整性而非数值准确性：它是一条持久、跨仓库生效的全局配置变更，其作用域远超被审计对象，且报告中未给出任何需要它的理由。本轮未执行该命令，该配置当前为 unset——即该步骤从未被证明是复现所必需。",
+   "evidence": "A7 复核：该命令未被执行，git config 全局 sslVerify 当前为 unset。全部被测产物（lints / run_gates / 计数）在纯本地执行路径上完成，本轮复现它们的网络需求为零。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-003"
+   ],
+   "source_ledger": "A7"
+  },
+  {
+   "ref": "ARC-005",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md:307（称 MUST NOT be reported as 0 与 NaN 建议「同一行」）",
+   "artifact": ".audit/DecompMoE-逐级review.md；openspec/specs/wayfinder/spec.md:479 与 :496-498",
+   "problem": "报告的引述形态有误：MUST NOT 在 openspec/specs/wayfinder/spec.md:479（req-20 的 SP_i 表格行 Notes 列），NaN/omitted 建议在 :496-498（Scenario「Dead-expert SP is undefined」），二者相隔 19 行而非同一行；且后者的措辞是「e.g. NaN with a dead=True flag, or omitted」的候选项，非强制。",
+   "analysis": "MUST NOT 本身确实逐字存在，报告对 spec 内容的判定正确；偏差在引用形态。这一偏差有实质后果：把两者读作同一行会让人以为 spec 强制了具体表示方式，而实际只强制了「不得报为 0」，具体形式留待实现选择。spec 侧另一处空白（全体皆死时聚合 SP 的行为从未规定）记录在 FIX-006。",
+   "evidence": "@dde0e1d：openspec/specs/wayfinder/spec.md:479 逐字含「SP_i is excluded; SP MUST NOT be reported as 0」；:496-498 逐字含「SP_i is reported as undefined (e.g. NaN with a dead=True flag, or omitted), NOT as 0.0」；两处相隔 19 行。",
+   "severity": "MINOR",
+   "crossrefs": [
+    "FIX-006"
+   ],
+   "source_ledger": "A3"
+  },
+  {
+   "ref": "ARC-006",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md 的 finding 编号序列（F-01, F-02, F-03, F-05, F-06, F-07, F-08, F-09, F-10, F-11, F-12, F-13, F-14，共 13 个）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "F-04 编号缺失，实际 ID 为 13 个且从 F-03 直接跳到 F-05；报告从未声称 finding 总数为 14。",
+   "analysis": "因此这不是报告错误而是编号断档，归档不应把它记为 finding。列在此处的唯一目的是阻止下游把 F-04 当作一条被遗漏的发现去搜索。",
+   "evidence": "@dde0e1d：审计报告中的实际 finding ID 为 F-01/02/03/05/06/07/08/09/10/11/12/13/14，共 13 个；F-04 确认不存在于报告中任何位置；全文无「共 14 条」一类总数声明。",
+   "severity": "INFO",
+   "crossrefs": [],
+   "source_ledger": "A7"
+  },
+  {
+   "ref": "ARC-007",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md §4.1（函数数写作 ~246）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "波浪号不必要：该数在 34b445a 上按报告自己的 import 规则精确复现为 246。",
+   "analysis": "与 §4.1 的其余四个 headline 数字（3,861 / 7,307 / 11,168 / 205 / 246）一并记录，结论是这五个数字在 34b445a 上按报告自己的规则逐位复现——即报告的计数本身无误，可争议的只是分类规则未声明（见 CFL-018 / CFL-019）。因此波浪号是报告对自己确定度的过度保守，不是错误。",
+   "evidence": "@dde0e1d 与 @34b445a：按报告的 import 规则复算得 governance 行 3,861 / 测试函数 205、math-functional 行 7,307 / 函数 246、合计 11,168 行 / 451 函数；246 为精确值，无近似必要。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CFL-018",
+    "CFL-019"
+   ],
+   "source_ledger": "A5"
+  },
+  {
+   "ref": "ARC-008",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md §4.2 对 tests/test_sphere.py 的表扬；对照 tests/test_sphere.py:67（test_voronoi_residual_below_1e_minus_9）、:814（test_voronoi_impl_output_within_1e6_of_exact_root）、:173（test_canonical_voronoi_angle_not_arctan_shortcut）、:639、:921、:858",
+   "artifact": ".audit/DecompMoE-逐级review.md；tests/test_sphere.py",
+   "problem": "报告称测试侧有四条独立路径打破同源自洽循环；实测只有三条——路径 ①（定义方程残差 < 1e-9，:67）调用 sphere._betainc_regularized，不独立于积分器。",
+   "analysis": "该限定的意义在于：路径 ②（50 位 mpmath 精确根 + 双侧界，:814）与路径 ① 共享被积函数的数值实现，故二者不是相互独立的证伪路径。真正的独立性来自：测试侧用复合 Simpson、固定 panels=4096、被积函数 ∫₀^θ sin^{d−2}t dt、变量 t（角度），而实现侧用自适应 8/16 点 Gauss-Legendre、被积函数 ∫₀ˣ t^{a−1}(1−t)^{b−1}dt、变量 t = sin²φ 换元——被积函数、变量、求积规则三者全不同，且 sphere.py:165-171 独立记录两者失败方式不同（单 8 点面板误差达 1.57e-01）。故报告的核心主张（不是同源自洽）成立，只是路径计数多算一条。另有一处数值引用偏差：:639 测试钉的是三个值 81.3148° / 82.6036° / 83.7313°（d_c ∈ {8,16,32}，:663），报告只引了两个 2 位小数值。",
+   "evidence": "@dde0e1d：tests/test_sphere.py 共 1,528 行 / 30 个测试函数（wc -l 与 splitlines 一致）；路径 ① :67 N_e ∈ {16,17,64}（:73-77）；路径 ② :814 dps=50 @ :831、0 < bias < 1e-6 @ :855；路径 ③a :173、③b :639（三个值 @ :663）、③c :921（钉 0.0563632 vs 真值 1/16）。实现侧 sphere.py:141-150。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CTX-009",
+    "CTX-012"
+   ],
+   "source_ledger": "A5"
+  },
+  {
+   "ref": "ARC-009",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md §6 指针算术（198+11=209、209+15=224）与 §4.1 算术（7307+3861=11,168；246+205=451；65.4% / 34.6% / 45.5%）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "报告的这两组算术经独立复核全部自洽，无差错。",
+   "analysis": "记录的目的是划定报告的失效边界：报告的问题集中在引证与口径，不在算术。附带确认 §4 读固定 baseline 1526b98、§5 读活动树是两次独立读取，因此「§5 全零」与「§4 通过」并不矛盾；§4 的数字在 HEAD 逐字复现（sites=224 actionable=209 historical=15 files=24）。",
+   "evidence": "@dde0e1d 与 @34b445a：198+11=209、209+15=224 均成立；7307+3861 = 11168、246+205 = 451、65.4%/34.6%/45.5% 均成立；§4 实测 sites=224 actionable=209 historical=15 files=24 与报告一致。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CTX-009",
+    "CFL-018"
+   ],
+   "source_ledger": "A7"
+  },
+  {
+   "ref": "CTX-001",
+   "bucket": "context",
+   "location": "本轮 15 份 ledger 与 adjudication 中反复出现的 10 个实例：① CRLF 被误当作行数分歧机制（A5 S1-c）② 行数脱离 pin（A7 F1）③ 测试分类脱离声明规则（A5 S2 / B4 §5）④ 三元组脱离顺序（A7 F2）⑤ 被静默吞掉的解码错误（B2 §4 / adjudication）⑥ anchor 归属方向（B3 §0，第一版脚本给出 35/36 的假缺口，按正确规则实测全覆盖）⑦ cat-all | wc -l 丢掉每个无末尾换行文件的最后一行（B5 A-1）⑧ 受追踪 vs 文件系统（A7 自身更正 / B5a §5.5）⑨ status_lines 被记录但刻意不比对（B5 §2）⑩ 测试数量的三种口径（CFL-020）",
+   "artifact": "本轮全部 ledger",
+   "problem": "本仓反复出现同一失效模式：数字被记录与传递，而该数字的测量约定不被记录。每一处实例都曾产生一个看似成立的 finding，而每一处都因口径未声明而失效。这已是本轮第八次「测量规则未声明导致假发现」（B3 §0 逐字记录了前七次）。",
+   "analysis": "归为 context 而非拆成若干独立项，理由是：这些实例分属不同所有者、不同作用域、不同爆炸半径与不同下游后果——把它们合成一项会让 location 字段退化为一份区域清单而丧失定位价值，而拆成十余项又会让同一模式的证据被稀释到无法看见。但模式的**证据强度**本身是一个独立事实：在一个 261 commit 的仓里，同一模式在至少三个轮次中重复出现 8–10 次，说明这不是个别疏忽而是该仓记录数字的默认状态。据此，本条只承载模式与计数，各实例的处置特性留在它们自己的条目里。这一判断的依据是 B3 的原文归纳：「前七次：CRLF 非分歧机制 / 行数脱离约定 / 测试分类脱离规则 / 三元组脱离顺序 / 被吞的解码错误 / import vs 主题 / anchor 归属」。",
+   "evidence": "@dde0e1d 及 _work3 全程：第 1 例的证伪——wc -l 与 splitlines 仅在缺末尾换行时分歧，CRLF 不是分歧机制（universal-newline 解码在 splitlines 之前就折叠 \\r\\n），全仓仅 8 个文件受缺末尾换行影响（src 4 + tests 4）；第 6 例的证伪——B3 第一版按「从标题向后找」归属 anchor 得出 35/36 假缺口，按「标题的紧邻上一非空行」归属得全覆盖；第 7 例的量级——B5 的 cat-all | wc -l 与 per-file splitlines 差 audit-verification +2、reviews +5、spec-math-audit +7、wayfinder-opsx-code-review +423（1.8%）。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "CFL-001",
+    "CFL-020",
+    "CFL-022",
+    "FIX-014",
+    "FIX-015",
+    "FIX-016",
+    "FIX-026",
+    "FIX-034",
+    "FIX-040",
+    "FIX-043"
+   ],
+   "source_ledger": "A5, A6, A7, A8, B2, B3, B4, B5a, B5"
+  },
+  {
+   "ref": "CTX-002",
+   "bucket": "context",
+   "location": "scripts/lint_*.py 全 5 个：lint_pointer_detector.py、lint_no_dead_defensive.py、lint_no_line_pointers.py、lint_no_source_field_drift.py、lint_no_baseline_counts.py",
+   "artifact": "scripts/lint_*.py",
+   "problem": "五个 lint 中无一检查数值容差、rtol、dtype eps 或噪声底；全部容差工作由 change 完成，不由门禁完成。",
+   "analysis": "这是 CTX-001 在门禁层的表现：门禁能守住结构（anchor 覆盖、Source 字段、指针、基线计数、防御模式），但守不住任何与数值正确性相关的性质。因此 FIX-001 的 49 处、CTX-001 里的 rtol、FI X-029 的阈值推导、以及 FIX-033 的 0.83% 全部依赖人工审查而非门禁。这一条与 FIX-020（req-gov-1 的义务是逐案白名单而非一般规则）互为表里：治理层有白名单式的义务，门禁层没有任何执行点。",
+   "evidence": "@dde0e1d：五个 lint 实跑全 exit 0。逐项核查其源码与作用域——lint_pointer_detector 无自有 glob（委托 pointer_scan）；lint_no_dead_defensive 作用域为 src/decompmoe/*.py 且只匹配 except 正则；lint_no_line_pointers 作用域为 openspec/specs + src + tests 的 .md/.py；lint_no_source_field_drift 作用域为 openspec/**/spec.md；lint_no_baseline_counts 作用域为未归档 change + docs/**。五者均无任何 rtol / allclose / finfo / eps 字面。openspec/specs/ 下 rtol 字面 0 次。",
+   "severity": "MAJOR",
+   "crossrefs": [
+    "FIX-001",
+    "FIX-020",
+    "FIX-029",
+    "FIX-033"
+   ],
+   "source_ledger": "B2, B5"
+  },
+  {
+   "ref": "CTX-003",
+   "bucket": "context",
+   "location": "261 条 commit subject 的词频统计",
+   "artifact": "git log（261 commits）",
+   "problem": "提交历史以损伤驱动为主：fix / fix(…) 111 条、gate|lint 34 条、drift|stale 33 条、tolerance|precision 21 条、baseline 9、BLOCKER/CRITICAL 6、defer/waiver 5、wrong/false 5、swallowed-anchor 3、revert 2；例行的仅 2 个 feature build 与多数 ticket-lineage。",
+   "analysis": "按 openspec change 家族分组：损伤驱动占 gate/lint 11 + spec-math correction 23 + spec doc/anchor housekeeping 22 + audit bookkeeping 13；例行仅 feature build 2。实例化的 commit 主题包括「the exit-2 guard was blind in the common case」（27336a41）、「died with UnicodeEncodeError while reporting a failure」（ea4da701）、「505 -> 955 was a cross-base subtraction… It does not reproduce」（401f06d）。这条是归档的背景事实而非缺陷，但它解释了本轮几乎全部 finding 的来源：仓库当前的稳定性来自反复的修复，而非一次正确的设计。",
+   "evidence": "git 实测 @dde0e1d：git rev-list --count HEAD = 261；openspec/changes/archive/ 下 105 个 change 目录的家族分类为 spec-math correction 23 / spec doc-anchor housekeeping 22 / test-guard hardening 18 / ticket lineage 14 / audit bookkeeping 13 / gate-lint repair 11 / src-test code alignment 2 / feature build 2。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CTX-002"
+   ],
+   "source_ledger": "B2"
+  },
+  {
+   "ref": "CTX-004",
+   "bucket": "context",
+   "location": "scripts/lint_pointer_detector.py:40-41（BASELINE_REV = \"1526b98\"、BASELINE_MIN_STRONG = 100）、:422（MIN_CHECKS = 80 tripwire）",
+   "artifact": "scripts/lint_pointer_detector.py",
+   "problem": "该 lint 的自测规模为 83 项（POSITIVES 18 / NEGATIVES 15 / EXEMPTION SEMANTICS 3a–3g，加 git 对象 baseline 回归与活动树扫描与 POPULATION SCOPE），tripwire 阈值 MIN_CHECKS = 80；它验证的是检测器自身的保真度，其对活动树的判定委托 ps.scan(REPO) / ps.tracked_files(REPO)。",
+   "analysis": "需要归档知道的是：这个 lint 的绿色主要证明「检测器还能检出它已知会检出的东西」，而它对活动树的那条判定恰好是 FIX-008 / FIX-009 / FIX-010 三处缺陷的所在位置。因此它的绿与树是否干净之间没有传递关系——这与 lint_no_dead_defensive 的「无匹配即 OK」（FIX-012）是两种不同的绿。BASELINE_REV 固定在 1526b98 且 BASELINE_MIN_STRONG = 100，说明它对活动树的判定依赖一个固定的 git 对象基线。",
+   "evidence": "@dde0e1d：实跑 exit 0，输出 DETECTOR FIT: all checks passed，83 项 vs MIN_CHECKS = 80；BASELINE_REV = \"1526b98\"、BASELINE_MIN_STRONG = 100（:40-41）。第 4 节实测 sites=224 actionable=209 historical=15 files=24（该节经 scan_commit() 读 git blob，跨平台）。",
+   "severity": "INFO",
+   "crossrefs": [
+    "FIX-008",
+    "FIX-009",
+    "FIX-010",
+    "FIX-012"
+   ],
+   "source_ledger": "B5, A8"
+  },
+  {
+   "ref": "CTX-005",
+   "bucket": "archive-only",
+   "location": "scripts/run_gates.py:287-311（gate_set_digest，同时哈希 lint.name 与 lint.read_bytes()）、:205（调用）、:265（比对）",
+   "artifact": "scripts/run_gates.py；commit c67957b",
+   "problem": "「工作树快照不含门禁集合本身」这一判断已被证伪并已修复：gate_set_digest 对门禁的名字与字节内容同时哈希。",
+   "analysis": "归档需要记录这是一条已被关闭的质疑，以免后续轮次重复提出：commit c67957b（feat(lint): … and put the gate set in the snapshot）修复后，两个 lint 在同一文件名下互换内容不再能通过快照比对。本条目归 archive-only，因为缺陷已不存在；列出它是为了把「曾被怀疑」与「已修复」两态分开。run_gates 编排中仍未覆盖的一处是 status_lines：它被记录但刻意不比对（:251-264，自述「empirical, not proven」），以及 --skip-pytest 打印 SKIP 而非 PASS——后者在语义上与 exit 2 的「通过 vs 不知道」的区分相邻。",
+   "evidence": "@dde0e1d：git show HEAD:scripts/run_gates.py 的 gate_set_digest 于 :300-310 同时哈希 lint.name 与 lint.read_bytes()；commit c67957b 的主题逐字为「feat(lint): narrow four count-baseline patterns, and put the gate set in the snapshot」。:251-264 的 status_lines 不比对自述。",
+   "severity": "INFO",
+   "crossrefs": [
+    "FIX-014"
+   ],
+   "source_ledger": "B5"
+  },
+  {
+   "ref": "CTX-006",
+   "bucket": "context",
+   "location": "openspec/changes/archive/**（105 个 change 目录）的 delta 应用健康度；对照同树的指针腐烂普查",
+   "artifact": "openspec/changes/archive/**",
+   "problem": "归档通道的 delta 应用本身是健康的，腐烂集中在指针而非内容。",
+   "analysis": "正面证据：三次近期归档经独立核实——2026-10-04-phase2-gamma-reset-ramp-closure 的两个 delta Requirement 块逐字在 live spec（8 个 Scenario 全在，字面量 16.0499992 / 15.9996004 / 0.0503988 / 3574 全对，计数 76/77/79 全对），其吞掉的 2 个锚点（req-2、req-27）已按 req-gov-10 补回；2026-10-04-a8-doc-closure 的 15 项中 0 项触及 openspec/specs/；2026-10-07-lint-count-baseline-scope-and-gate-set-integrity 的 12 项中 0 项触及 openspec/specs/。newest-delta 不变量在 80 个中为：37 逐字、11 仅锚点 id、5 带修饰标题、27 正文有别（排序受 28 次归档后变更污染）。反面证据是同树的指针面：69 处无活动锚点引用、69 处指向空壳目录、100 处裸 <cap>/spec.md 引用、60 处近失 Scenario 标题、21 处仅存在于 delta 的 Scenario 标题、6 处死 ticket、2 处死路径。这条对比是归档的主线之一：内容侧可信，指针侧不可信。",
+   "evidence": "@dde0e1d：105 个 change 目录（HEAD），34b445a 为 102；8 个 change 无 design.md（两 ref 同集合）；evidence/ 子树 163 文件 / 11 个 change；含未勾选 - [ ] 的归档 tasks.md 为 32 个 change / 167 个框（见 FIX-032）；受追踪文件总数 786。指针普查范围 430 份散文制品，排除 263 份 evidence/。",
+   "severity": "INFO",
+   "crossrefs": [
+    "FIX-021",
+    "FIX-031",
+    "FIX-032",
+    "FIX-035"
+   ],
+   "source_ledger": "B2"
+  },
+  {
+   "ref": "CTX-007",
+   "bucket": "context",
+   "location": "2β·sin(θ_V/2) 在 src/、tests/、openspec/specs/、wayfinder/ 中零出现；唯一近似命中为 src/decompmoe/sphere.py:465 的 e(θ) = arccos(1 − 2sin(θ/2)) − θ",
+   "artifact": "src/decompmoe/sphere.py:465",
+   "problem": "报告 F-09 所用的 2β·sin(θ_V/2) 这一量在全仓从未出现；sphere.py:465 的 e(θ) 虽形式相近但是 rank-1/rank-2 转变的几何量，不带 β，与 logit 斜率无关。",
+   "analysis": "该点本身是报告的一个 CONFIRMED 发现，归档需要连同它的澄清一起记录，否则读者会把 e(θ) 误当作同一量：一处关键的区分是，2β·sin(θ_V/2) 是两个竞争专家跨 Voronoi 边界时 logit 差对角度的斜率（Δlogit = 2β·sin(θ_V/2)·δ），而单个专家 logit 对自己角度的导数是 β·sin θ_V（前者大 cos(θ_V/2) = 0.83273 倍，即 20.1%）。报告的用法自洽。数值全部确认：中心差分在步长 1e-4 下相对误差 8.64e-13（对 ‖C−c_i‖）与 1.67e-9（对 θ），1e-3…1e-7 扫描确认收敛；softmax 权重 0.5 → 0.95 所需角偏移 δ = ln(19)/slope 在 β ∈ {1,4,16,32} 下实测 152.3° / 38.1° / 9.52° / 4.8°，与报告的 152.4 / 38.1 / 9.5 / 4.8 逐位吻合。",
+   "evidence": "@dde0e1d：全仓 grep 2β·sin(θ_V/2) 零出现；src/decompmoe/sphere.py:465 的 e(θ) = arccos(1 − 2sin(θ/2)) − θ 无 β。恒等式 logit = −(β/2)·‖C−c_i‖² 给出 d logit/d‖C−c_i‖ = −β‖C−c_i‖ = −2β·sin(θ_V/2)，中心差分实测与该恒等式的相对误差 8.64e-13。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CTX-008"
+   ],
+   "source_ledger": "A1"
+  },
+  {
+   "ref": "CTX-008",
+   "bucket": "archive-only",
+   "location": "src/decompmoe/sphere.py:288-290（反射分支）、:141-171（自适应 8/16 点 Gauss-Legendre 与 _betainc_regularized）、:305（canonical_voronoi_angle 的二分 hi-lo < 1e-13）、:403-405（signature_dim 守卫仅拒 <2，==2 直落 θ/π 恒等式）、:415 与 :440（∀i: A_i < 0.5 前提）",
+   "artifact": "src/decompmoe/sphere.py",
+   "problem": "无结构缺陷。分支、归一化、反射三者均与精确闭式一致；repo 与精确闭式的实质差异只在数值层（3.538e-14 rad @ (16,16)、1.646e-14 rad @ (64,16)）。",
+   "analysis": "逐项确认：反射分支存在且 _cap_area(π,16) = 1.0 精确；G(π/2) − 1/2 = 0 精确，且对所有 N_e ≥ 3 根严格次半球（N_e=3 → 83.53°、4 → 79.88°、16 → 67.24°、64 → 58.47°、1024 → 45.97°），故 MVP 配置下该分支不产生影响，而 N_e = 1 时真解为 θ = π 而 naive 形式会错误返回 π/2（实测 G(π,16) = 7.42e-916），repo 以 num_experts < 2 兜住——即反射分支是数学必需而非可选优化。½ 因子与 |S^{d_c−1}|/|S^{d_c−2}| = B((d_c−1)/2, ½) 均正确（d_c=16 时 0.658077758002940、d_c=4 时 π/2、d_c=3 时 2；与曲面积分直接值的相对差 5.04e-61 / 0.0）。_betainc_regularized 精度 abs 3.04e-16 / rel 2.43e-15，与 docstring 自述一致。signature_dim == 2 已被正确处理且已测试。src/decompmoe/ 自 34b445a 起 7 个 commit 零改动，故这些结论对当前 HEAD 有效。",
+   "evidence": "@c67957b 与 @dde0e1d（mpmath 60 dps 三路交叉，互差 ≤ 3.4e-56；根残差 (16,16) 3.89e-62、(64,16) 2.19e-62）：repo 自身 docstring 自述的 3.54e-14 与实测 3.53844e-14 相符；spec 声称的真帧残差 1.73e-14 / 2.67e-15 与实测 1.72829e-14 / 2.67271e-15 相符；两帧均 < 1e-9（富余 5 个数量级）。canonical_voronoi_angle(16,2) = 0.19634954084940670 vs 精确 π/16 = 0.19634954084936207，绝对偏差 4.463e-14（等于二分 break < 1e-13 的括号宽度，非求积误差）。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CTX-007",
+    "CFL-022",
+    "CTX-012"
+   ],
+   "source_ledger": "A1, A2"
+  },
+  {
+   "ref": "CTX-009",
+   "bucket": "archive-only",
+   "location": ".audit/DecompMoE-逐级review.md 的数学主体（球面几何闭式、梯度界、G 曲率、Jensen 界、logit 斜率）",
+   "artifact": ".audit/DecompMoE-逐级review.md",
+   "problem": "数学主体基本全部成立：A1 与 A2 两组的累计裁定为 CONFIRMED 27、REFUTED 2、PARTIAL 4、前提证伪 1、对报告的实质性错误 1、表述不严谨 1；无一处结构性数学错误。",
+   "analysis": "被推翻或修正的全部集中在三类：末位有效数字（θ_Voronoi 的第 16 位）；引文归属错误（req-33 误引，见 CFL-006）；机理描述误导（‖∂logit/∂C‖ 与夹角无关，「在正交处取到」是充分见证而非必要条件，见 FIX-007）。另有一处需要单独记住的辨析：核查方 prompt 传入的「报告称因子 2 来自 logit 值域 2β」这一引文系伪造，不在报告中（见 CFL-021）——15.95 的正确来源是 31.9·σ′(γ)·(C·c−1)，其中 2 为 ‖C·c−1‖_max（对跖时），反事实 β(C·c)（去掉 −1）给出 7.975 而非 15.95。仓库侧的对应常量 MAX_GRAD_PER_GAMMA = 15.95 正确舍入且低于精确值 7.1e-16，与 autograd 逐位相等。因此归档对报告数学部分的结论是：可作为权威引用，但其引文编号与末位数字须逐条复核。",
+   "evidence": "@c67957b 与 @dde0e1d：A1 组 7 条（B1/B2/B4/B5、C 组、F-09 专项 5、R3–R7）与 A2 组（A1.1–A1.6、A2.1–A2.3、A3.1–A3.9、A4.1–A4.4）逐条裁定；累计分布 CONFIRMED 27 / REFUTED 2 / PARTIAL 4。REFUTED 两项为 B6（float64 实现层的 6e-16 断言，见 CFL-022）与 B7（核查方自带的小角渐近探针，非报告主张，系数实测 0.10130515103409530619）。",
+   "severity": "INFO",
+   "crossrefs": [
+    "ARC-001",
+    "CFL-006",
+    "CFL-022",
+    "FIX-007",
+    "CFL-021"
+   ],
+   "source_ledger": "A1, A2"
+  },
+  {
+   "ref": "CTX-010",
+   "bucket": "context",
+   "location": "本轮各 ledger 的 UNVERIFIABLE 段落：A8（缺失的 POSIX 证据三项）、A3/B3（F-14 与 SP 的抽样限制）、B3 §7（五项）、B5 §7（四项）、B5a §8（U1–U8）、B1 §7（六项）、A6（方案 3 枚举）",
+   "artifact": "本轮全部 ledger",
+   "status": "UNVERIFIABLE",
+   "problem": "本轮共登记约 30 条不可验证项，覆盖六个 ledger。归档不得把其中任何一条呈现为已决。",
+   "analysis": "按成因分四类：其一，环境所限——POSIX 上 run_gates.py 的真实退出码、scan() 静默返回空后的完整 stdout 尾部、任何 POSIX 文件系统上的 traceback 原文（Windows 无法构造该路径，NTFS 以 \\\\ 作分隔符会 OSError [Errno 2]，故只能以 PurePosixPath.parts 论证）；其二，仓外——.claude/projects/…/audit/ 下的 _final_report_full.md、4 份 handoff json、_all108.txt、_pin_drift.json、f_main/、f_gap/（文件系统访问被权限分类器拒绝且未再尝试，按名引用它们的每一条声明从仓内均无法证实）；其三，不可恢复——.audit/ 因 gitignore 使中间版本不存在于任何历史（lists/opsx-changes.md 在 23:51 是否不同于 F-1 重数所针对的 22:52 状态、09-24 删除的 7 个 verify_*.py 与 4 份 log、06-known-false-positives 的 10 vs 17 差额）；其四，抽样而非穷尽——B3 明确声明「全部为裸容差」是 token 统计加约 10 条具名断言的抽样而非对约 210 条的穷尽阅读，故 FIX-033 是已确认实例而非唯一实例。这些状态已逐条携带在 FIX-008 / FIX-009 / FIX-013 / FIX-015 / FIX-024 / FIX-026 等条目上。",
+   "evidence": "各 ledger 的 UNVERIFIABLE 段落逐字记录；B5a §8 列 U1–U8 共 8 项（含「任一 prior pin 处的测试套件通过/失败状态」与「每个脚本运行时刻 .audit/ 的 git status 洁净度」——后者指出没有任何脚本看到的树是可重建的）；B1 §7 列 6 项；B3 §7 列 5 项；B5 §7 列 4 项；A8 明确声明三项缺失的 POSIX 证据。",
+   "severity": "INFO",
+   "crossrefs": [
+    "FIX-008",
+    "FIX-009",
+    "FIX-013",
+    "FIX-024",
+    "FIX-026",
+    "FIX-029",
+    "FIX-033"
+   ],
+   "source_ledger": "A6, A8, B1, B3, B5a, B5"
+  },
+  {
+   "ref": "CTX-011",
+   "bucket": "context",
+   "location": "openspec/changes/archive/** 的制品异质性：105 个 change 目录中含 proposal.md 105 / design.md 97 / tasks.md 105；无 design.md 的 8 个；.openspec.yaml ×100（其中 34 个带 skip_specs: true）、README.md ×12、verification.md ×1、findings.md ×1、verify_numerical_claims.py ×1；evidence/ 子树 163 文件 / 11 个 change",
+   "artifact": "openspec/changes/archive/**",
+   "problem": "归档 change 的制品形态高度不齐：无 design.md 者 8 个、无 tasks.md 者 0 个、skip_specs: true 者 34/100、额外顶层制品五种。",
+   "analysis": "作为背景记录而非缺陷：无 design.md 的 8 个 change 在 34b445a 与 HEAD 是同一集合，说明这不是新出现的漂移。skip_specs: true 的 34 个是一个值得注意的子集——它们声明自己不产生 spec delta，与 CTX-006 的「delta 应用健康」结论需一并读才完整。verify_numerical_claims.py 只出现 1 次，是唯一把数值闭式验证写进归档制品的先例。",
+   "evidence": "@dde0e1d：openspec/changes/archive/ 下 105 个目录（34b445a 为 102）；含 design.md 者 97（34b445a 为 94），无 design.md 者 8 且两 ref 同集合：2026-09-05-fix-metrics-cg-closed-form、2026-09-05-fix-p1-audit-batch、2026-09-05-fix-skeleton-0-5-31-2-formula、2026-09-05-follow-up-review-fixes、2026-09-16-add-cg-n-eq-1-test、2026-09-16-fix-followup-review-findings、2026-09-16-fix-wayfinder-spec-routing-overhead-fops-2026-09-15、2026-10-04-fix-spec-measured-literal-frames-and-values；.openspec.yaml ×100 带 skip_specs: true 的 34 个。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CTX-006",
+    "FIX-032"
+   ],
+   "source_ledger": "B2"
+  },
+  {
+   "ref": "CTX-012",
+   "bucket": "context",
+   "location": "tests/test_sphere.py:1070（test_cap_area_dc2_affine_degeneration，_cap_area 于 :1158/:1182、canonical_voronoi_angle 于 :1211）",
+   "artifact": "tests/test_sphere.py；src/decompmoe/sphere.py:405",
+   "problem": "该测试刻意排除 N_e = 2 并在测试内写明理由：面积恰为 0.5 时二分落在 x >= 1.0 的早退平台 π/2 上而非求积结果。",
+   "analysis": "归为 context 而非缺陷，因为它是披露的例外而非覆盖漏洞——一个被显式记录并附理由的排除与一个未被发现的口子，在归档里必须区分开。独立复测确认该理由成立：N_e = 2 时独立测得 1.57079631625816352，偏离 π/2 达 1.05e-8。与之相关的 d_c = 2 处理已在 CTX-008 中确认为正确且已覆盖（守卫仅拒 < 2，== 2 直落 θ/π 恒等式；canonical_voronoi_angle(16,2) 与精确 π/16 的偏差 4.463e-14 等于二分括号宽度而非求积误差，N_e ∈ {4,8,32,64} 同样持平）。",
+   "evidence": "@dde0e1d：tests/test_sphere.py:1070 的 def 行与其内写明的排除理由；独立测得 N_e = 2 时二分结果 1.57079631625816352，与 π/2 偏离 1.05e-8。src/decompmoe/sphere.py:403-404 守卫仅拒 d_c < 2，:405 直落 _cap_area(θ,2) → _betainc_regularized(x, ½, ½) 精确走 θ/π 恒等式。",
+   "severity": "INFO",
+   "crossrefs": [
+    "CTX-008",
+    "ARC-008"
+   ],
+   "source_ledger": "A2, A5"
+  }
+ ],
+ "schema": "c1-classified/1",
+ "shards_read": [
+  "shard_A.json",
+  "shard_B.json",
+  "shard_C.json",
+  "shard_D.json"
+ ],
+ "counts": {
+  "opsx-change": 8,
+  "direct-fix": 32,
+  "user-decision": 5,
+  "archive-only": 12,
+  "conflict": 22,
+  "context": 9
+ },
+ "severity_counts": {
+  "CRITICAL": 3,
+  "MAJOR": 41,
+  "MINOR": 29,
+  "INFO": 15
+ },
+ "status_counts": {
+  "UNVERIFIABLE": 5,
+  "RESOLVED_AT_HEAD": 1,
+  "NO_STATUS_FIELD": 82
+ },
+ "total": 88,
+ "_derived_note": "counts / severity_counts / status_counts 由 items 现算，不是快照。任何对 items 的改桶或增删都必须重算这三个字段。status 字段仅 6 条存在，其余 82 条无该字段。"
+}

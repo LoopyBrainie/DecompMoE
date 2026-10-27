@@ -1,0 +1,56 @@
+{
+  "topic2-A|FIX-001|0": {
+    "basis": "判据命令（AST 口径，ast.Call 且 func 渲染为 allclose）：遍历 git ls-tree dde0e1d/HEAD 的 tests/**/*.py → pin 48 处调用点、含 rtol 0 处、完全不给容差 3 处（test_extraction.py / test_extraction_phase.py / test_gating.py 各 1），HEAD 47 处调用点、含 rtol 47 处、完全不给容差 0 处；git grep -n 'allclose(' HEAD -- src/ → 仅 src/decompmoe/sphere.py:596 一处，带 rtol=0.0；python3 scripts/lint_no_implicit_relative_tolerance.py → exit 0「OK (46 file(s) scanned, every comparison declares its relative term)」；git merge-base --is-ancestor dde0e1d df4a1d2 成立、git merge-base --is-ancestor df4a1d2 HEAD 成立、git log --oneline dde0e1d..HEAD | grep -c '^df4a1d2' = 1（落在观测窗口内）。来源 HEAD 复验=CLOSED_BY_COMMIT。",
+    "note": "缺陷实体在 HEAD 已被消解：tests/ 的 47 处 torch.allclose 调用点全部显式给出 rtol，省略 rtol 者 0 处、连 atol 都不给者 0 处，而 pin(dde0e1d) 时为 48 处调用点全部省略 rtol（其中 3 处无任何容差），修复由 commit df4a1d2 落地并配 scripts/lint_no_implicit_relative_tolerance.py 门禁（实跑 exit 0）。批次给的判据命令 `git show HEAD:tests/*.py` 不展开通配符、输出为空（摘要 e3b0c442… 为空串），该空摘要不构成证据，故以自行 AST 复算为准。",
+    "severity_after": "CRITICAL",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-A|FIX-006|0": {
+    "basis": "git show HEAD:src/decompmoe/metrics.py | sed -n '159,162p' → 「if not per_expert_means:」/「return torch.full((), float(\"nan\"), dtype=out_dtype)」；pin 态同分支（:152-153）为「return _ZERO」；同文件其余 _ZERO 返回位于 UR(:103)、D_chord(:174)、CG(:237) 三个不同函数，非 SP 聚合分支；git show HEAD:openspec/specs/wayfinder/spec.md | grep -n NaN → :580 与 :588 明文要求 aggregated SP 报为 NaN 且 MUST NOT 报为 0.0；git merge-base --is-ancestor dde0e1d 642d8e9 成立、git log --oneline dde0e1d..HEAD | grep -c '^642d8e9' = 1。来源 HEAD 复验=CLOSED_BY_COMMIT。",
+    "note": "全死 SP 的哨兵已由 0.0 换成 NaN：HEAD 的 src/decompmoe/metrics.py:159-162 在「if not per_expert_means:」分支返回 torch.full((), float(\"nan\")), 不再与合法的活测量 0.0 在输出层相撞（wayfinder/spec.md:580/:588 亦明文要求如此）。修复 commit 642d8e9 落在 dde0e1d..HEAD 窗口内，故判 FIXED_BY_COMMIT；finding 记的 :152-153 已漂至 :159-162，那是坐标漂移而非缺陷残留。",
+    "severity_after": "MAJOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-A|FIX-007|0": {
+    "basis": "git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '816,830p' → req-30 三处改写逐字在位（c ⟂ C is one WITNESS / is WRONG off the sphere / supremum over the closed range of β, not a value attained by any finite γ），并配专有 Scenario；git grep -n 'MUST be attained (not merely bounded above)' HEAD -- openspec/specs/wayfinder/spec.md → 0 命中（pin 态的旧句已不存在）；git merge-base --is-ancestor dde0e1d c568803 成立、git log --oneline dde0e1d..HEAD | grep -c '^c568803' = 1。来源 HEAD 复验=CLOSED_BY_COMMIT。",
+    "note": "三个子缺陷在 HEAD 同一 Requirement 内逐项落实：req-30（anchor :816）正文改为「c ⟂ C is one WITNESS, not a necessary condition」、「∂logit/∂C = β·c/‖C‖ is WRONG off the sphere（‖C‖=2 处返回一半的反例）」、「a supremum over the closed range of β, not a value attained by any finite γ」。pin 态旧句在 HEAD 命中 0 处，属被改写而非单纯漂移，故取 FIXED_BY_COMMIT 而非 MOVED。",
+    "severity_after": "MAJOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-A|FIX-020|0": {
+    "basis": "git show HEAD:openspec/specs/governance/spec.md | grep -n '<a id=\"req-gov-' → 15 个 anchor（req-gov-1..8、10..16；req-gov-13 在 :770、14 在 :786、15 在 :802、16 在 :818），无 req-gov-9；:774 逐字含「A comparator whose relative term defaults to absent (an absolute-only form) is not constrained by this Requirement」；:770 req-gov-13 正文为一般义务「MUST supply that parameter explicitly, and the supplied value MUST be derivable from the magnitude of the protected quantity and the precision the spec declares for it」；diff <(git show dde0e1d:... | sed -n '7,65p') <(git show HEAD:... | sed -n '7,66p') → 仅义务 3/4/7 三段文字订正，枚举结构未变；python3 scripts/lint_no_implicit_relative_tolerance.py → exit 0。来源 HEAD 复验=NARROWED（工具映射为 PARTIALLY_REAL）。",
+    "note": "主体成立但范围已收窄：F-01 类默认值缺陷现由 HEAD 的 req-gov-13/14/15/16（:770 起）承担一般义务并有 lint 门禁，但 req-gov-13 末句（:774）明文豁免 relative 项缺省的 absolute-only 比较器——那正是 FIX-029 所属类别——且 req-gov-1 仍是义务 1–7 的逐案枚举，故「推导」一支仍开、「枚举」一支已由别的 Requirement 闭合。",
+    "severity_after": "MAJOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic2-A|FIX-029|0": {
+    "basis": "git show HEAD:tests/test_metrics.py | grep -n '1e-10' → :161「nonzero_count = int((eigvals > 1e-10).sum().item())」与 :166「assert eigvals[0].item() < 1e-10」，与 pin 同号同字；AST 解析该文件得两处均为 ast.Compare（裸标量比较），非 ast.Call，故不在 allclose/isclose/assert_close 一族内；git grep -n '1e-10' HEAD -- src/ → exit 1（零命中）；git grep -n '1e-10\\|finfo' HEAD -- scripts/ → 零命中；python3 scripts/lint_no_implicit_relative_tolerance.py → exit 0（只覆盖带 rtol 参数的比较器族）；git show HEAD:tests/test_metrics.py | grep -n 'mci_centered_covariance_upper_endpoint_unreachable' → :135，测试函数仍在。来源 HEAD 复验=STILL_REPRODUCES。",
+    "note": "定阈机制缺陷在 HEAD 仍未修：tests/test_metrics.py:135 的测试未删，:161 与 :166 两处 `1e-10` 裸标量阈值与 pin 逐字相同，既无 dtype eps 推导，也不被任何 lint 覆盖（scripts/ 下 `1e-10`/`finfo` 零命中；relative-tolerance 门禁只管带 rtol 参数的比较器族），src/ 中亦零出现该字面量。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-A|FIX-034|0": {
+    "basis": "结构性反证（条款本已写明 → NEVER_EXISTED）：git show dde0e1d:openspec/specs/decompmoe-skeleton/spec.md | sed -n '115p' 与 git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | sed -n '115p' → 两处均逐字含「`A_i` MUST be estimated by seeded Monte-Carlo over `VORONOI_AREA_SAMPLES` uniform probes on `S^{d_c − 1}`, each assigned to its `argmax` site, with the sample count and the seed fixed as module constants (`1_000_000` and `20260929`) so the returned value is deterministic」；git grep -c 'seeded Monte-Carlo' HEAD -- openspec/specs/ → decompmoe-skeleton 1、wayfinder 0、governance 0（全树恰 1 处）；git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '267p' → 该行含「the Monte-Carlo estimator of the cell areas `A_i`」与 req-6 交叉引用；git grep -c 'Â' HEAD -- openspec/specs/ → 零命中（spec 写的是 θ̂）。来源 HEAD 复验=ENTRY_MISSTATED，其自身 2026-10-12 复核已登记该相反。",
+    "note": "沿用前轮判定 NEVER_EXISTED，独立复算未发现可证伪的事实错误：本条 location 自引的 openspec/specs/decompmoe-skeleton/spec.md:115（req-6）在 pin 与 HEAD 逐字写着 A_i 的 seeded Monte-Carlo 估计、样本数 1_000_000 与种子 20260929，与 problem 段所称「未在任何一份 spec 中说明」相反；另一坐标 wayfinder/spec.md:267（req-11）自称「the Monte-Carlo estimator of the cell areas A_i … all specified in openspec/specs/decompmoe-skeleton/spec.md req-6」，故「该不等式仅对真面积精确、对估计量只是关于偏差的陈述」这一推论亦不成立（spec 写的是 θ̂，problem 段的 Â 在 openspec/specs/ 下 0 次出现）。缺陷主体不存在，severity 置空。",
+    "severity_after": "",
+    "verdict_after": "NEVER_EXISTED"
+  },
+  "topic2-A|FIX-041|0": {
+    "basis": "git show HEAD:openspec/specs/governance/spec.md | grep -n '<a id=\"req-gov-' → 15 个 anchor（req-gov-1..8、10..16），无 req-gov-9，空档在 req-gov-8(:495) 与 req-gov-10(:534) 之间；git grep -n 'req-gov-9' HEAD -- openspec/specs/ → 0 命中；git grep -n 'req-gov-9' HEAD -- openspec/changes/ → 69 处 / 30 个文件，pin dde0e1d 同命令 → 40 处 / 20 个文件；按 ledger 的 md 散文剔除 evidence/ 口径 → pin 20 处（11 文件）→ HEAD 25 处（16 文件），故 ledger 所记「20 处」在 pin 时可复现，并非误记。来源 HEAD 复验=STILL_REPRODUCES。",
+    "note": "缺陷实体在 HEAD 仍在：governance/spec.md 的 anchor 序列仍为 req-gov-1…8、10…16，req-gov-9 不存在，编号空档原样保留，悬空散文引用也仍在（md 散文剔除 evidence/ 口径 pin 20 处 → HEAD 25 处；全文件类型口径 40 处 → 69 处 / 30 文件）。爆炸半径仍限于 openspec/changes/**（openspec/specs/ 下 0 处），不触及真相源，故维持 STILL_REAL / MINOR。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-A|FIX-042|0": {
+    "basis": "git show HEAD:scripts/lint_no_source_field_drift.py | sed -n '/^SOURCE_EXEMPTIONS/,/^)/p' → 20 条元组（decompmoe-skeleton req-1..11,13..17,19,20,22 共 19 条 + wayfinder req-34 1 条）；python3 scripts/lint_no_source_field_drift.py → exit 0「OK (3 file(s) scanned, no violations, 20 grandfathered absence(s)」；逐 spec 以 `grep -cE '^### Requirement:'` 与 `grep -cE '^\\*\\*Source:\\*\\*'` 计数 → wayfinder 36/35、decompmoe-skeleton 23/4、governance 15/15，分母 74（pin 时 governance 为 11，故 pin 分母 70）。来源 HEAD 复验=STILL_REPRODUCES。",
+    "note": "豁免现状在 HEAD 未变：scripts/lint_no_source_field_drift.py:475 起的 SOURCE_EXEMPTIONS 仍为 20 条（skeleton 19 + wayfinder req-34），实跑该 lint exit 0 并报「20 grandfathered absence(s)」；三份 spec 的 Source 字段覆盖为 wayfinder 35/36（req-34 缺）、decompmoe-skeleton 4/23、governance 15/15，分母 74。该 20 条属登记在册的 grandfathered 豁免而非漏检，故本条只是谱系完整性的状态登记，维持 STILL_REAL / MINOR。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-A|OPX-4|0": {
+    "basis": "python3 scripts/lint_no_line_pointers.py → exit 0「39 file(s) scanned, 3 capability spec(s), no violations」「C4 references judged: 527; ambiguous skipped: 312; placeholders skipped: 12」（seen=851，judged 占比 61.9%，非「不足六分之一」）、成因 A5 233 / A3 33 / A3b 26 / A1 17 / A4 3、摘要逐字披露「10 excluded as this lint's own fixtures」；python3 scripts/lint_req_gov_6_citation.py → exit 0「judged 71 / bound 69 / unbound 0 / ambiguous 34」；git show HEAD:scripts/lint_req_gov_6_citation.py | sed -n '146,182p' → binding_form() 第 20 行在「len(owners) > 1 且 qualifier 命中」时直接 return \"qualifier\"，不比对 headings 标题，故多 owner id 的错指不可检出；python3 求 openspec/specs/{wayfinder,decompmoe-skeleton}/spec.md 的 <a id=...> 交集 → 23（req-1..req-23），governance 与二者交集 0；git log --oneline -S 'Cross-capability id ambiguity' -- openspec/specs/governance/spec.md → 2fb0e42；git show HEAD:openspec/specs/governance/spec.md | sed -n '327,342p' → clause 3（Within a single spec file）与 clause 3a（跨 capability 歧义 MUST 计数并按成因报告）逐字在位；git grep -n IGNORECASE HEAD -- scripts/lint_no_line_pointers.py → :127/:143（大小写逃逸已闭）。批次事实的 WORKTREE_PRESENT 仅为 .audit/ 坐标 fate（.gitignore 忽略该目录），按坐标/实体分离不改变实体判定。",
+    "note": "沿用前轮判定 PARTIALLY_REAL，独立复算未发现可证伪的事实错误：定量指控仍被推翻（HEAD C4 seen=851、judged 527 = 61.9%），定性根因仍在（req-gov-6 clause 3 仍把 id 唯一性限定在单一 spec 文件内、clause 3a 明文认可跨 capability 碰撞；wayfinder 与 skeleton 仍共有 req-1…req-23 共 23 个 id；binding_form() 对多 owner id 走 qualifier 分支即返回 bound，不比对目标标题，故错指 peer 仍不可检出），但本条列出的缺口已闭合——推荐的 spec 条款由 commit 2fb0e42 落地为 clause 3a、大写 Req-22 逃逸已闭、自测试排除不再静默、C5/C6 门禁实装且全过。",
+    "severity_after": "MAJOR",
+    "verdict_after": "PARTIALLY_REAL"
+  }
+}

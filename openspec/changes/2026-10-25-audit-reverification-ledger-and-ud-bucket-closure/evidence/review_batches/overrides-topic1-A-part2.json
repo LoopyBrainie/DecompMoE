@@ -1,0 +1,308 @@
+{
+  "topic1-A|AC-55|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | grep -n 'req-20 L'` → 0 命中；`git show HEAD:wayfinder/tickets/A8-2.md | grep -n 'req-20 L'` → 0 命中；`git log --oneline -S 'spec req-20 L413' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → a1f0caa；`-S 'spec req-20 L453' -- wayfinder/tickets/A8-2.md` → 8de4124。来源裁决=STILL_REAL（ledger-verdict-field），但缺陷实体已被 commit 消解。",
+    "note": "spec 逐字误引 ticket A8-2 的「spec req-20 L413」与 ticket 侧的「spec req-20 L453」这组行号引用在 HEAD 双双清零：wayfinder spec 与 A8-2 ticket 中 `req-20 L` 均 0 命中，MCI 行改用 `<a id=\"req-20-mci\"></a>` anchor。",
+    "severity_after": "MEDIUM",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-56|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '381p'` 见「**Deferral note (Layer 2):**」；`git grep -n 'test_advisory_signals_read_only' HEAD -- tests` → tests/test_schedule.py:123；`git show HEAD:src/decompmoe/schedule.py | sed -n '254,266p'` 见 advisory_signals 仍为纯透传；`git log --oneline -S 'Deferral note (Layer 2)' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → 1afac58。来源裁决=PARTIALLY_REAL（ledger-verdict-field）。",
+    "note": "WB = 0.0476 与 > 2.0 阈值在 HEAD 仍未实现（advisory_signals 仍是纯透传 dict），但条目自陈的残余缺口——spec 正文无任何 deferral 标注、读者无法区分「有意不做」与「漏做」——已闭合：req-15 正文写入 Deferral note (Layer 2) 并由 tests 登记该移交项。",
+    "severity_after": "MEDIUM",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-57|0": {
+    "basis": "判据：`git ls-tree -r --name-only HEAD | grep -c fix-review-findings-voronoi-precision-and-lineage` → 0；`git show 6593a06:openspec/changes/fix-review-findings-voronoi-precision-and-lineage/tasks.md | sed -n '19p'` 见 pin 态的 `[x] 1.4.3`；`git show HEAD:wayfinder/tickets/A4-1.md | sed -n '59p'` 见已改写；`git log --oneline --diff-filter=D -- 'openspec/changes/fix-review-findings-voronoi-precision-and-lineage/*'` → 628d5c5；A4-1.md 的实际编辑 → 8de4124。来源裁决=STILL_REAL（ledger-verdict-field），但实体已随目录删除并被声称的编辑落库而消解。",
+    "note": "「change claims completion it never performed」在 HEAD 不成立：change 目录 fix-review-findings-voronoi-precision-and-lineage 已被删除，且它声称的编辑确实落库——wayfinder/tickets/A4-1.md:59 现为 `superseded by spec req-7 ... (#req-7)`（指针形式比原计划的「req-7 L130」更稳）。",
+    "severity_after": "MEDIUM",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-58|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | grep -n 'req-7 L'` → 0 命中；`sed -n '550p;575p'` 逐字见 `(#req-7)`；`git show 6593a06:openspec/specs/decompmoe-skeleton/spec.md | sed -n '496p;521p'` 见 pin 态旧指针；`git log --oneline -S 'req-7 L122' 6593a06..HEAD -- openspec/specs/decompmoe-skeleton/spec.md` → 315065e。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "B14 的 spec 半边已落地：skeleton 逐字引用的「wayfinder req-7 L122 / L115」在 HEAD 清零，改为 `wayfinder Req 7 ... (#req-7)` anchor 与 `per wayfinder #req-7 Sigmoid 闭式`，src 半边与 spec 半边现已一致。",
+    "severity_after": "MEDIUM",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-59|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | grep -nE 'wayfinder.*L[0-9]+'` → 0 命中；`sed -n '277p'` 逐字见 `#req-13`；`git show 6593a06:openspec/specs/decompmoe-skeleton/spec.md | sed -n '255p'` 见 pin 态旧串；`git log --oneline -S 'wayfinder L249' 6593a06..HEAD -- openspec/specs/decompmoe-skeleton/spec.md` → a1f0caa。来源裁决=MOVED（ledger-verdict-field），但实体已消解。",
+    "note": "skeleton req-12 的 Source 行原先逐字引「wayfinder L249」，HEAD 已改为 `wayfinder Req 13 Numerical Safeguards (#req-13)`；skeleton 全文件的 wayfinder 行号指针在 HEAD 零命中。",
+    "severity_after": "MEDIUM",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-60|0": {
+    "basis": "判据：`git grep -n 'test_spherical_l2_normalize_default_eps_is_1e_6' HEAD -- tests` → tests/test_sphere.py:71；`git show HEAD:tests/test_sphere.py | sed -n '84,89p'` 逐字见签名断言；`git show HEAD:src/decompmoe/sphere.py | sed -n '52p'` → `def spherical_l2_normalize(z: Tensor, eps: float = 1e-6)`；`git log --oneline -S 'test_spherical_l2_normalize_default_eps_is_1e_6' 6593a06..HEAD -- tests` → b28b639。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "「spherical_l2_normalize 默认 eps 无守卫」在 HEAD 不成立：新增 tests/test_sphere.py::test_spherical_l2_normalize_default_eps_is_1e_6，用 inspect.signature 把默认值钉在 1e-6（abs=1e-12），与 extract_C 的同类断言齐平；实现侧默认亦为 1e-6。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-61|0": {
+    "basis": "判据：`git show HEAD:tests/test_schedule.py | sed -n '178,184p'` 逐字见 6 条无 actual= 的 `pytest.approx` 断言（含 3.99985 / 15.9996 / 10.0 / 4.0 / 2.5 / 1.0）；同文件 L194 `g_reset == pytest.approx(math.log(15.0 / 16.0), abs=1e-4)` 同样缺 actual=；对照 L112/L166/L208/L262 已带 actual=。来源裁决=STILL_REAL（ledger-verdict-field），主体成立。",
+    "note": "浮点闭式断言缺 actual= 内嵌值仍成立：tests/test_schedule.py 的 phase_beta_max 精确值断言仍写成裸 `== pytest.approx(...)`，失败消息不含实际值，违反 governance req-gov-1 obligation 5；同文件另有若干已带 actual= 的断言，可见是「一批」缺口。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-A|AC-62|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/governance/spec.md | sed -n '20p'` 逐字见新值；`git grep -n '1.4635872379108090131680874e-17' HEAD -- tests scripts` → tests/test_spec_citation_integrity.py:378、scripts/lint_no_frame_value_collision.py:8；`git show 6593a06:openspec/specs/governance/spec.md | sed -n '20p'` 见 pin 态旧值；`git log --oneline -S '1.16e-14' 6593a06..HEAD -- openspec/specs/governance/spec.md` → f6461d7。来源裁决=STILL_REAL（ledger-verdict-field），但被审数值已不存在且现值已有对账。",
+    "note": "条目点名的 5 个数值（1.16e-14 / 4.15e-7 / 6.63 ppm / 0.72 ppm / 0.0086 ppm）在 HEAD 已被重写为另一组实测值（9.71445146547012e-17 / 1.4635872379108090131680874e-17 等），且现有数值已由 lint_no_frame_value_collision.py 与 test_spec_citation_integrity.py 逐项对账。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-63|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | sed -n '392p;426,433p'` 逐字见具名 guard；`git grep -n 'test_canonical_voronoi_angle_not_arctan_shortcut' HEAD -- tests` 命中；`git show 6593a06:openspec/specs/decompmoe-skeleton/spec.md | sed -n '367p'` 见 pin 态悬空交接；`git log --oneline -S 'test_canonical_voronoi_angle_not_arctan_shortcut' 6593a06..HEAD -- openspec/specs/decompmoe-skeleton/spec.md` → 940b27c。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "悬空守护交接已闭合：HEAD skeleton 具名 Scenario「Voronoi closed form is not the arctan shortcut」逐字点名 tests/test_sphere.py::test_canonical_voronoi_angle_not_arctan_shortcut 为执行者，并给出反例值 0.665773750028 rad / 38.146026°。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-64|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/sphere.py | sed -n '530p'` 逐字见新值；`git show 6593a06:src/decompmoe/sphere.py | sed -n '278p'` 见旧值 `+31.5868° / 38.9420°`；`git log --oneline -S '31.5863380965' 6593a06..HEAD -- src/decompmoe/sphere.py` → e50cc02。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "voronoi_angle docstring 的峰值位置与幅度已改正：HEAD 为 `+31.5863380965°` 与 `θ* = 2·arcsin(1/3) = 38.9424412690°`，与复算值 31.586338 / 38.942441 一致；pin 态的 `+31.5868° / 38.9420°` 在 HEAD 零命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-65|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/config.py | sed -n '95,96p'` 逐字见 `(#req-11)`；`git show 6593a06:src/decompmoe/config.py | sed -n '95,96p'` 见旧串 `exact per spec req-11 L245`；`git log --oneline -S 'spec req-11 L245' 6593a06..HEAD -- src/decompmoe/config.py` → a1f0caa。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "config.py 的参数闭式不再标「spec req-11 L245」，HEAD 改为 `wayfinder Req 11 4070 MVP Hyperparameter Set (#req-11)` anchor，指针不可解析的缺陷消除。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-66|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/schedule.py | sed -n '191,192p'` 逐字见新引用；`git show 6593a06:src/decompmoe/schedule.py | sed -n '147p'` 见旧串「wayfinder L491-507」；`git log --oneline -S 'wayfinder L491-507' 6593a06..HEAD -- src/decompmoe/schedule.py` → a1f0caa。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "schedule.py 不再把 β^eff 三条公式的 spec 行号标为「wayfinder L491-507 / line 495/496/497」，HEAD 改为「wayfinder Req 24 Beta …」的 Requirement 名引用，不再指向承载无关条款的位置。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-67|0": {
+    "basis": "判据：`git show HEAD:tests/test_safeguards.py | sed -n '92p'` 逐字见新引用；`git grep -nE 'wayfinder L[0-9]+' HEAD -- tests src` → 0 命中；`git show 6593a06:tests/test_safeguards.py | grep -c 'wayfinder L249'` → 10；`git log --oneline -S 'wayfinder L249' 6593a06..HEAD -- tests/test_safeguards.py` → a1f0caa。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "test_safeguards.py 的 10 处「per wayfinder L249」已改为「per wayfinder Req 13 wording」；HEAD 的 tests/ 与 src/ 中 `wayfinder L<数字>` 逐字零命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-68|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/metrics.py | sed -n '212p'` 逐字见新引用；`git grep -n 'L394' HEAD -- src tests` → 0 命中；`git show 6593a06:src/decompmoe/metrics.py | sed -n '166p'` 见旧串；`git log --oneline -S 'Req 20 L394' 6593a06..HEAD -- src/decompmoe/metrics.py tests/test_metrics.py` → a1f0caa。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "metrics.py 与 test_metrics.py 不再把 CG 指标的 spec 行号标为「Req 20 L394」，HEAD 改为 `wayfinder Req 20 Eight Geometric Quantification Metrics (#req-20)`，MCI 行另用 `#req-20-mci`。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-69|0": {
+    "basis": "判据：`git show HEAD:tests/test_extraction.py | sed -n '442p;461,463p'` 逐字见新引用与签名断言；`git grep -n 'req-7 L100' HEAD -- tests` → 0 命中；`git show 6593a06:tests/test_extraction.py | sed -n '356p'` 见旧串；`git log --oneline -S 'req-7 L100' 6593a06..HEAD -- tests/test_extraction.py` → a1f0caa。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "test_extraction.py 不再把 eps 默认值规范行号标为「spec req-7 L100」，HEAD 改为 `decompmoe-skeleton Req 7 C Extraction Four-Step Pipeline (#req-7)`。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-70|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | grep -n ':211\\|:222'` → 0 命中；`grep -oE 'src/decompmoe/safeguards\\.py[:0-9-]*'` → 仅 `safeguards.py`、`safeguards.py::` 与 `safeguards.py:71-80`；`git show 6593a06:openspec/specs/decompmoe-skeleton/spec.md | grep -noE 'safeguards\\.py:2[0-9]+'` 见 :211/:222；`git log --oneline -S 'safeguards.py:211' 6593a06..HEAD -- openspec/specs/decompmoe-skeleton/spec.md` → d61190d。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "req-12 对 safeguards.py 的两处漂移行号（:211 / :222）在 HEAD 清零，改为 `safeguards.py::beta_saturation_warning` / `::loss_spike_defense` 的符号引用；仅剩的 `src/decompmoe/safeguards.py:71-80` 明确绑定到 commit d3689a1，属 commit 锚定而非活代码指针。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-71|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | sed -n '525p'` 逐字见新引文；`git show HEAD:src/decompmoe/beta.py | sed -n '62p'` 逐字见同一常量定义；`git grep -n 'beta.py:50' HEAD -- openspec src tests` → 0 命中；`git log --oneline -S 'beta.py:50' 6593a06..HEAD -- openspec/specs/decompmoe-skeleton/spec.md` → 5c49037。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "req-20 不再逐字引用 `src/decompmoe/beta.py:50` 与 `MAX_GRAD_PER_GAMMA_PHASE4: Final[float] = 0.5 * 31.0`；HEAD 改为 `beta.py::MAX_GRAD_PER_GAMMA_PHASE4` 与源码真值 `ANTIPODAL_INNER_EXTREME * _MAX_GRAD_BETA_PHASE4_INTERNAL`，逐字引文与源码一致（数值 15.5 未变）。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-72|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/sphere.py | sed -n '566p'` 逐字见新测试名；`git grep -n 'witness_crosspolytope' HEAD -- src tests` → 0 命中；`git grep -n 'test_voronoi_angle_equal_area_witness_equal_area_configurations' HEAD -- tests` 命中；`git show 6593a06:src/decompmoe/sphere.py | sed -n '234,240p'` 见 pin 态旧串。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "docstring 现指向真实存在的测试名 `test_voronoi_angle_equal_area_witness_equal_area_configurations`；pin 态的 `..._witness_crosspolytope` 在 HEAD 的 src/ 与 tests/ 中零命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-73|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/safeguards.py | sed -n '62,70p'` 逐字见新实现；`git show 6593a06:src/decompmoe/safeguards.py | sed -n '57p'` 见旧表达式；`git log --oneline -S 'return float(pre_norm.item() if pre_norm.dim() == 0 else pre_norm)' 6593a06..HEAD -- src/decompmoe/safeguards.py` → ccc21ab。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "不可达且会抛错的 else 分支已删除：HEAD 为 `return float(pre_norm)`，并在注释里逐字写明 `clip_grad_norm_` 恒返回 0 维张量、旧守卫恒真且其 else 会因 float(多元素张量) 抛错；pin 态那行表达式零命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-74|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/sphere.py | sed -n '147,190p'` 逐字见新实现；`git show 6593a06:src/decompmoe/sphere.py | sed -n '117p'` 见 pin 态旧守卫；`git log --oneline -S 'if t <= 0.0:' 6593a06..HEAD -- src/decompmoe/sphere.py` → f6461d7。来源裁决=PARTIALLY_REAL（ledger-verdict-field），本条所述的两处死守卫已被消解。",
+    "note": "求积循环内两处数学上不可达的守卫已随 _betainc_regularized 重写消失（改为自适应 8/16 点 Gauss–Legendre + t = sin²φ 代换）；HEAD 中 `if t <= 0.0:` 与 `math.log(t) if t > 0 else -math.inf` 逐字零命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-75|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/extraction.py | sed -n '33,56p'` 逐字见新签名与说明；`git show 6593a06:src/decompmoe/extraction.py | sed -n '36p'` 见旧参数名 `W_V: Tensor,`；`git log --oneline -S 'proj_W_K' 6593a06..HEAD -- src/decompmoe/extraction.py` → ccc21ab。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "extract_C 的前三个投影参数已改名为 proj_W_K / proj_W_V / proj_b，与 decompmoe-skeleton req-7 声明的签名一致；docstring 逐字写明改名理由（按 spec 写法以关键字调用曾会 TypeError）。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-76|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/safeguards.py | sed -n '220,230p'` 逐字见新表述；`git show 6593a06:src/decompmoe/safeguards.py | sed -n '208p'` 见旧串；`git grep -n 'torch.empty(0), j_star' HEAD -- src` → 0 命中。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "resurrect_expert docstring 已与实现对齐：ε 写作 `resurrection_perturb_distribution(f_per_expert, j_star, …)`，并逐字说明 primitive 首参就是 wrapper 自己的 `f_per_expert = β_per_expert.detach()`；pin 态的 `resurrection_perturb_distribution(torch.empty(0), j_star, ...)` 在 HEAD 零命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-77|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/schedule.py | sed -n '171,182p'` 逐字见无守卫实现；`git show HEAD:src/decompmoe/schedule.py | sed -n '134,150p'` 见 gamma_reset_for_phase2() = 0.0；`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '713,717p'` 见 Phase-2 入口 γ reset 致 cap 饱和的 Scenario；`git grep -n 'gamma_reset_for_phase4' HEAD -- tests` → 仅 16.0 调用点，无定义域用例。来源裁决=PARTIALLY_REAL（ledger-verdict-field），主体成立但范围收窄。",
+    "note": "定义域守卫仍未加：HEAD 的 gamma_reset_for_phase4 仍是裸 `math.log(beta_p3 - 1.0) - math.log(BETA_MAX - beta_p3)`，spec 也仍未声明 β_p3 有效域；但条目点名的「β_p3 = 1.0 在 Phase 3 可达」这一可达性前提已消失（Phase-2 入口 γ reset 使 Phase-3 出口 β^eff 恒为 16.0，函数并已给默认 beta_p3=16.0），故范围显著收窄。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-A|AC-78|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/__init__.py | sed -n '136p'` 起逐字见 __all__ 列表（脚本计数 79）；`git show 6593a06:src/decompmoe/__init__.py | sed -n '21p'` 见旧注释；`git log --oneline -S 'de-duplicated union of the 13 submodules' 6593a06..HEAD -- src/decompmoe/__init__.py` → ccc21ab。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "decompmoe.__all__ 已扩为 13 个子模块 __all__ 的去重并集 + 3 个 dunder，共 79 个名字，与 spec req-1「列出全部公开符号」对齐；pin 态「populated lazily by submodules」的失实注释也已改为说明并集来源。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-79|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/sphere.py | sed -n '604,620p'` 逐字见 device 绑定；`git show 6593a06:src/decompmoe/sphere.py | sed -n '304p'` 见旧 `torch.randn(..., generator=generator)` 无 device；`git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | sed -n '115p'` 见「rejects only values < 2」「deviation beyond the tolerance MUST be rejected with ValueError」；`git log --oneline -S 'device=centroids.device' 6593a06..HEAD -- src/decompmoe/sphere.py` → ccc21ab / 8bd684d。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "probe 不再强制建在 CPU：HEAD 用 `torch.Generator(device=centroids.device)` 并给 `torch.randn(..., device=centroids.device)`；同时 d_c < 2 与非单位范数的 ValueError 已写进 skeleton req-6 正文，不再是 spec 外的未授权编辑。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-80|0": {
+    "basis": "判据：`git show HEAD:scripts/run_gates.py | sed -n '368,400p'` 逐字见检查实现；`sed -n '805,815p'` 逐字见其被 gate 主流程调用并 FAIL 时追加 failures；`git log --oneline -S 'check_anchor_coverage' 6593a06..HEAD -- scripts/run_gates.py` → ea802c8。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "仓库已有可执行的 anchor 覆盖门禁：scripts/run_gates.py 的 check_anchor_coverage() 按 capability 比对 Requirement 标题数与 anchor 数，缺 anchor 或重复 anchor 即 FAIL 并计入退出码；另有 anchor_ledger 做差分记账。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-81|0": {
+    "basis": "判据：`git show HEAD:scripts/lint_no_source_field_drift.py | sed -n '75,90p'` 逐字见新正则与 AC-81 注释；`git show 6593a06:scripts/lint_no_source_field_drift.py | sed -n '75p'` 见旧正则；`git log --oneline -S 'AC-81' 6593a06..HEAD -- scripts/lint_no_source_field_drift.py` → 27336a4。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "Source 行的行首锚定绕过已封：SOURCE_LINE_RE 由 `^\\*\\*Source:\\*\\*` 改为 `^[\\s>]*(?:\\d+\\.\\s*)?\\*\\*Source:\\*\\*`，缩进与 blockquote 前缀不再跳过整行；body 也改按匹配结束偏移切片。脚本注释逐字点名本条为修复动因。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-82|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '270p'` 逐字见新值；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '248p'` 见旧串「≈ 484 M」；`git show HEAD:tests/test_config.py | sed -n '331,335p'` 逐字见 485_097_984 与 485.1 的断言；`git log --oneline -S '≈ 484 M' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → f6461d7。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "req-11 的 tying 反事实 prose 已改正：HEAD 写「452_329_984 + 32_768_000 = 485_097_984 (≈ 485.1 M)」，与同段闭式一致；pin 态的「452 M to ≈ 484 M」零命中，并由 tests/test_config.py::test_param_estimate_weight_tying_counterfactual 钉住。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-83|0": {
+    "basis": "判据：`git grep -n '4_194_304' HEAD -- tests` → tests/test_config.py:301,311；`git grep -n '32_896' HEAD -- tests` → tests/test_config.py:102,360；`git grep -n '32_768_000\\|32768000' HEAD -- tests` → 0 命中（仅 test_config.py:330 的 `V * d_model` 派生式）；`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '275p'` 逐字见现行闭式三项。来源裁决=PARTIALLY_REAL（ledger-verdict-field），主体成立但范围收窄。",
+    "note": "闭式分解层已部分有对账：HEAD tests/test_config.py 逐字钉住 P_attn/layer = 4_194_304（L301/L311）与 P_router/layer = 32_896（L102/L360）；但 P_emb = 32_768_000 仍无字面量断言，只由 tying 反事实测试经 V·d_model 间接导出；条目点名的第三项 131_584 在 HEAD 的 spec 分解中已不是条款（改用 32_896）。故主体成立、范围收窄。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-A|AC-84|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '255p;284,285p'` 逐字见 MUST 句与 β=16 Scenario；`git show HEAD:openspec/specs/wayfinder/spec.md | grep -n '1.6310'` → 0 命中；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '233p'` 见 pin 态同一 MUST 句。来源裁决=PARTIALLY_REAL（ledger-verdict-field），主体成立但范围收窄。",
+    "note": "条目自陈的两半在 HEAD 均维持：finding「spec 完全没写条件」是误报（req-11 正文 L255 逐字写「The geometric self-consistency check MUST hold (θ_Voronoi > θ_{1/e} strictly under the MVP configuration…)」，Scenario L284-285 亦写明 β = 16）；残余真实成分仍在——可逆温度的成立条件 β > 1/(1−cos θ_V) ≈ 1.6310 在 HEAD 全 spec 零命中（`grep '1.6310'` → 0），故该条件仍不是可被 lint/测试对账的条款。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-A|AC-85|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '459,461p'` 逐字见新措辞；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '435p'` 见 pin 态旧措辞「for each baseline」；`git log --oneline -S 'every MoE entry **admitting the parity reparameterization' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → f6461d7。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "req-19 的 1:1 断言已收窄到可重参数化条目：HEAD Scenario 写「every MoE entry **admitting the parity reparameterization `d_ffn^Dense ≡ k · d_ffn^Expert`** … entries that do not admit it (the deferred external QLoRA / GMoE checkpoints) MUST report their own stated reparameterization and MUST NOT be claimed at parity」，不再外推到 Qwen/GMoE 条目。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-86|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '421p;423p'` 逐字见闭式；`git show HEAD:tests/test_config.py | sed -n '363p;378p;397p'` 逐字见断言与守卫；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '399p'` 见 pin 态「≈ 64 KB / ≈ 4 KB」；`git log --oneline -S '65_792 B = 64.25 KiB' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → f6461d7。来源裁决=PARTIALLY_REAL（ledger-verdict-field），实体已消解。",
+    "note": "两个 residency 数值已改为闭式并有守卫：spec 写 `65_792 B = 64.25 KiB`（BF16）与 per-head K/V workspace `H_kv·d_k·4 B = 4_096 B = 4.00 KiB`，并指明字面列举的 {z, ẑ, z̄, C} 合计仅 1_600 B；tests/test_config.py 逐字钉住 65_792 与 4_096 并带 H_kv·d_k·d_c 漂移守卫。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-87|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '440p'` 逐字见 Representation and deferral 段；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '414p'` 见 pin 态无该标注的正文；`git log --oneline -S '**Representation and deferral**' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → f6461d7。来源裁决=PARTIALLY_REAL（ledger-verdict-field），实体已消解。",
+    "note": "req-19 已补显式 deferral：HEAD 正文新增「**Representation and deferral**」段，逐条点名只有 (Primary, E) 与 (Primary, M′) 可被 flops_per_token 的 MOE/DENSE 表达，其余四条在 src/tests 中零表示，读者不再需要区分「有意不做」与「漏做」。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-88|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '130p;151p;171p;178p'` 逐字比对指针目标与实际位置；`git grep -nE 'req-20 L|req-11 L211|wayfinder/spec\\.md.? L' HEAD -- openspec/specs/wayfinder/spec.md` → 0 命中；残留清单由 `grep -nE 'L[0-9]{3}' HEAD:wayfinder/spec.md` 得 L171/L178。来源裁决=STILL_REAL（ledger-verdict-field），主体部分消解。",
+    "note": "聚合族内被点名的实例全部消解：req-36 的 L434-505/L450/L453/L454/L456/L416/L413 族、req-34 的 L831→L251、req-2 的「req-11 L211」在 HEAD 均改为 anchor 引用（`#req-20-mci`、`#req-13`、`#req-11`）。但同类失败模式未根治：wayfinder L171 的「narrative ≈ 1.035 per L130」与 L178 的「L130 narrative」在 HEAD 指向 L130 的「Spherical re-projection」Scenario，而 β_0 narrative 已移至 L151——两处仍为失效内部行号指针。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-A|AC-89|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '964p'` 逐字见新指针；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '831,832p'` 见 pin 态 `wayfinder/spec.md` L251；`git log --oneline -S 'canonical live example is `openspec/specs/wayfinder/spec.md` `req-13`' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → d61190d。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "req-34 的 live example 指针已改为 anchor 定位：HEAD 写「the canonical live example is `openspec/specs/wayfinder/spec.md` `req-13` 的 `**Source:**` 字段」，不再指向参数计数假设所在行。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-90|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '24p'` 逐字见新引用；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '24p'` 见 pin 态「per req-11 L211」；`git log --oneline -S 'req-11 L211' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → a1f0caa。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "req-2 的指针已改为 anchor：HEAD 写「GQA degenerates to MHA at MVP scale per `Req 11` \"4070 MVP Hyperparameter Set\" (`#req-11`)」，不再落进 req-10 Territory Seeding 块。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-91|0": {
+    "basis": "判据：`git grep -n '1.5899599e-6\\|0.0350220952386\\|4.5399795e-5' HEAD -- openspec tests src` → 仅 openspec/specs/wayfinder/spec.md:711 与 tests/test_beta.py:162-163（均为注释/正文）；`git show HEAD:tests/test_beta.py | sed -n '158,170p'` 逐字见断言只有 round() 与 approx(abs=1e-4)；`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '711p'` 逐字见 spec 仍列三值。来源裁决=STILL_REAL（ledger-verdict-field），主体成立。",
+    "note": "γ/β 空间间隙的中间量仍无测试守护：HEAD 的三个数值 4.54e-5（γ-space 间隙）、1.5899599e-6（β-space 残差）、0.0350220952386（局部斜率）仍只出现在 wayfinder L711 正文与 tests/test_beta.py L162-163 的注释里，无任何断言；测试实际断言的是 `round(gamma_full, 4) == -6.7835` 与 `pytest.approx(-6.7835, abs=1e-4)`，并未对账 β-space 残差与斜率——spec 论证「必须用 γ-space 断言而非 β-space 断言」的量化依据仍零守护。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-A|AC-92|0": {
+    "basis": "判据：`for f in wayfinder decompmoe-skeleton governance; do git show HEAD:openspec/specs/$f/spec.md | grep -oE '<a id=\"[^\"]+\"' | sort | uniq -c | awk '$1>1'; done` → 三者均无输出；pin 态同法输出 wayfinder req-17×2、req-20×2 与 skeleton req-22×3；`git log --oneline -S 'Requirement `<a id=\"req-22\">`' 6593a06..HEAD -- openspec/specs/decompmoe-skeleton/spec.md` → a1f0caa；`-S '<a id=\"req-17\"></a>' -- openspec/specs/wayfinder/spec.md` → a1f0caa。来源裁决=MOVED（ledger-verdict-field），但实体已消解。",
+    "note": "重复 anchor 已消解：pin 态 wayfinder 的 `<a id=\"req-17\">`、`<a id=\"req-20\">` 各重复 2 次、skeleton 的 `<a id=\"req-22\">` 重复 3 次；HEAD 三个 spec 的 `<a id=...>` 逐个去重后无任何 id 计数 >1，内联重复声明已改为 anchor 名引用。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-93|0": {
+    "basis": "判据：`git show HEAD:wayfinder/map.md | sed -n '54p;55p'` 逐字见两处 (historical, …) 标注；`git show 6593a06:wayfinder/map.md | sed -n '54p;55p'` 见无标注的旧值 25.75° / ≈52°；`git log --oneline -S 'θ_Voronoi 25.75° *(historical' 6593a06..HEAD -- wayfinder/map.md` → fb79453。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "map.md 两条 A5-3 narrative 已补 (historical,) 标注：HEAD L54 写「θ_Voronoi 25.75° *(historical, … superseded by spec req-11 … bisection 58.47° at N_e=64, d_c=16)*」，L55 写「θ_Voronoi≈52° *(historical, … bisection 67.24° at N_e=16, d_c=16)*」，与 ticket A5-3/A1-1 的标注同步，同批漂移不再只修一半。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-94|0": {
+    "basis": "判据：`git show HEAD:wayfinder/map.md | sed -n '49p'` 逐字见「5 阶段生命周期」与 Empty-Cell Invariant；`git grep -n 'δ_g' HEAD -- wayfinder` → 0 命中；`git show 6593a06:wayfinder/map.md | sed -n '49p'` 见旧串「4 阶段生命周期…δ_g 死专家保护」；`git log --oneline -S 'c_i 5 阶段生命周期' 6593a06..HEAD -- wayfinder/map.md` → fb79453。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "map.md 的生命周期措辞已与 ticket A3-2 对齐：HEAD L49 写「c_i 5 阶段生命周期」并把「δ_g 死专家保护」换为「Empty-Cell Invariant 保护：n_i = 0 时 m_i ≡ c_i^(t−1)」；wayfinder/map.md 中 δ_g 零命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-95|0": {
+    "basis": "判据：`git show HEAD:wayfinder/map.md | sed -n '71p'` 见「全部 23 tickets 关闭」；`git ls-tree -r --name-only HEAD wayfinder/tickets/ | wc -l` → 23；`git show HEAD:openspec/specs/wayfinder/spec.md | grep -cE '^<a id=\"req-[0-9]+\"></a>$'` → 36，`grep -cE '^### Requirement: '` → 36；`git show HEAD:openspec/specs/wayfinder/spec.md | grep -cE '^#### Scenario: '` → 116，而 map.md L67 标注写 103；`git log --oneline -S '全部 23 tickets 关闭' 6593a06..HEAD -- wayfinder/map.md` → fb79453。来源裁决=PARTIALLY_REAL（ledger-verdict-field），主体部分消解。",
+    "note": "三处计数已修正两处：map.md 由「全部 20 tickets 关闭」改为「全部 23 tickets 关闭」（实况 23），WF-2 条目补 (historical,) 标注并写出当前实况「23 ticket / 36 锚点 / 36 Requirements / 103 Scenarios」；但该 Scenarios 数仍落后于 HEAD 实况——wayfinder spec 的 `#### Scenario:` 计数为 116（103 是 fb79453 当时的快照，spec 之后又增 13 条），故叙述性计数仍有残余失真。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-A|AC-96|0": {
+    "basis": "判据：`git show HEAD:wayfinder/tickets/A3-2.md | sed -n '45p;50p'` 逐字见两处 (historical, …) 标注；`git show 6593a06:wayfinder/tickets/A3-2.md | sed -n '45p'` 见 pin 态无标注的 δ_g 门控公式；`git grep -n 'δ_g' HEAD -- wayfinder` → 0 命中；`git log --oneline -S 'm_i 以 g_i(C_t) 加权并按' 6593a06..HEAD -- wayfinder/` → fb79453。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "A3-2 的公式形状漂移已按 §8 三步协议第 (a) 步标注：HEAD L45 的 m_i 行与 L50 的死专家保护条目均带 (historical, …; superseded by spec req-22 Empty-Cell Fallback Invariant (#req-22) — 零门控，改为 n_i = 0 时 m_i ≡ c_i^(t−1))，明确记录了「δ_g 门控被替换」这一替换及其权威出处。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-97|0": {
+    "basis": "判据：`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '886p'` 逐字见 L2Normalize(c_centroids[j_star] + ε) 契约；`git show HEAD:src/decompmoe/safeguards.py | sed -n '222,223p'` 见同形实现；`git show 6593a06:openspec/specs/wayfinder/spec.md | sed -n '761p'` 见 pin 态的旧表述（perturbation output 直返，无克隆归一化）；`git log --oneline -S 'L2Normalize(c_centroids[j_star] + ε)' 6593a06..HEAD -- openspec/specs/wayfinder/spec.md` → a97e3a7。来源裁决=STILL_REAL（ledger-verdict-field），实体已消解。",
+    "note": "A6a-2 的供体克隆语义在 HEAD 已落到 openspec 与代码：wayfinder req-32 逐字写「the returned `c_perturbed` is `L2Normalize(c_centroids[j_star] + ε)`」，src/decompmoe/safeguards.py::resurrect_expert 同形实现，且 pin 态的「被 req-28/32 证否」不再成立——条目断言「openspec 内无任何 API 落点」已不成立，故本条不再是需 Decision 的语义空洞。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-98|0": {
+    "basis": "判据：`git show HEAD:wayfinder/tickets/A6a-2.md | sed -n '70p;72p'` 逐字见代码块行与新增的历史步标注段；`git show 6593a06:wayfinder/tickets/A6a-2.md | sed -n '70p'` 见无标注的旧行；`git log --oneline -S '专家权重克隆步 W_i' 6593a06..HEAD -- wayfinder/` → fb79453。来源裁决=PARTIALLY_REAL（ledger-verdict-field），实体已消解。",
+    "note": "A6a-2 的专家权重克隆步已按 §8 三步协议第 (a) 步标注：HEAD 新增「**历史步（已不在 canonical 契约内）**：上方代码块第 4 步 `W_i ← W_{j*} + N(0, 10^-4 I)`（继承主权重 + 微扰） *(historical, … superseded by spec req-32 Resurrection Perturbation …)*」，明确记录该步被有意移出 canonical 契约及其权威出处。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|AC-99|0": {
+    "basis": "判据：`git show HEAD:wayfinder/tickets/A5-3.md | sed -n '42p;81p'` 逐字见两处 (historical, …)；`git show 6593a06:wayfinder/tickets/A5-3.md | grep -n 'β_0 ≈ 1.0'` → 42/81/108 三处均无标注；`git show HEAD:wayfinder/tickets/A5-3.md | wc -l` → 104（L108 所在段已不在）；`git log --oneline -S 'β_0 ≈ 1.0; superseded by spec req-7' 6593a06..HEAD -- wayfinder/` → fb79453。来源裁决=PARTIALLY_REAL（ledger-verdict-field），实体已消解。",
+    "note": "A5-3 的 β_0 ≈ 1.0 标注已补齐：HEAD L42 与 L81 均带 (historical, β_0 ≈ 1.0; superseded by spec req-7 … closed-form β_0 = 1.035060)，与 A4-1 L59 同形；pin 态的第三处（L108 的 β 退火 Schedule 段）整段已删除，现存两处标注一致。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-A|UD-01|0": {
+    "basis": "判据：`git merge-base main dev` → 无输出，exit=1；`git rev-list --count main` → 1；`git rev-list --count dev` → 330；`git rev-list --count main..dev` → 330；`git show --stat --format='%h %s' main` → 051f247 Initial commit（仅 .gitignore/LICENSE）；`git show HEAD:CLAUDE.md | sed -n '48p;53,54p'` 逐字见 main 行与通道状态说明。来源裁决=STILL_REAL（ledger-verdict-field）。重开条件：`git merge-base main dev` 退出码转为 0（main root 与 dev 拓扑对齐）后本条自动消解，届时改判 FIXED_BY_COMMIT。",
+    "note": "拓扑阻塞仍在 HEAD：`git merge-base main dev` 退出码 1（无共同祖先），main 历史长度 1、dev 330，故 `main..dev` = 330 等于 dev 全史，指标仍失效。CLAUDE.md §4 新增了「本节通道当前未启用」的说明，但那是状态披露而非拓扑对齐，通道仍不可执行。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-A|UD-02|0": {
+    "basis": "判据：`git branch --list release` → 空；`git branch -r --list '*/release'` → 空；`git branch -a` → dev/main/audit/review 四支；`git tag | wc -l` → 0；`git ls-remote --tags origin` → `git@github.com: Permission denied (publickey)`，远端不可判定；`git show HEAD:CLAUDE.md | sed -n '49p;54p'` 逐字见 release 行与「release 分支不存在且 tag 为空」的说明。来源裁决=PARTIALLY_REAL（ledger-verdict-field）。重开条件：取得远端凭据后重跑 `git ls-remote --tags origin`；若远端存在 tag，本条须改判并补记出埠口已被触发过。",
+    "note": "本地事实复现且未变：本地无 release 分支、remote-tracking 也无 `*/release`、本地 tag 数为 0；但「仓库 tag 数为零」覆盖远端的说法本轮取不到证——`git ls-remote --tags origin` 因 publickey 权限失败，远端 tag 不可判定，只能限定为「本地 tag 数为零，远端 tag 未取证」，故维持部分成立。",
+    "severity_after": "MAJOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-A|UD-03|0": {
+    "basis": "判据：`ls -l ~/.claude/projects/-home-bra1n0-myProject-DecompMoE/a553f54e-8635-46b2-a435-55d871698d88/workflows/wf_fd517ac0-d53.json` → 存在，268 263 B；python 读该文件 logs → 6 条，其中 0/3/4 号含 'Irreversible Local Destruction' 与 `git checkout -- tests/test_loss.py`；`git ls-files | grep -c wf_` → 0（该制品不在仓库内，属仓库外坐标而非坐标漂移）。来源裁决=STILL_REAL（ledger-verdict-field）。重开条件：由用户明确裁定这三条带封条 hand-back 的结论能否直接采纳；本条在该裁定前不得路由为 NO_ACTION。",
+    "note": "封条在本机可达并逐字存在：workflow 文件在 ~/.claude/projects/…/workflows/wf_fd517ac0-d53.json（268 263 B），logs[0]/[3]/[4] 三条 hand-back 各带 SECURITY WARNING [Irreversible Local Destruction] 并点名 `git checkout -- tests/test_loss.py` 等会丢弃未提交改动的命令，故本条是已证实待裁决，而非证据不可及。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-A|UD-04|0": {
+    "basis": "判据：`grep -n '参考性、非约束性' CLAUDE.md` → L21、L92；`grep -n 'historical' CLAUDE.md` → L32、L34、L94；`grep -n '<a id=\"req-gov-4\">' openspec/specs/governance/spec.md` → L174；`ls scripts/ | grep -i ticket` → 仅 lint_ticket_annotation_form.py（只守形式不守取值）。来源裁决=STILL_REAL（ledger-verdict-field）。重开条件：ticket 漂移守卫 change 归档后若残余仍可被 lint 复现，则重新入桶。",
+    "note": "治理张力在 HEAD 仍逐字成立：CLAUDE.md L21 仍把 wayfinder/map.md + 23 tickets 定为「参考性、非约束性」，L92 的 2026-08-21 裁决同向；同时 L32/L34 与 L94 仍要求 ticket 端维护 (historical, …) 标注并引用 governance req-gov-4，req-gov-4 条款仍在。残余已收敛为单一可机械化缺口（ticket 的量词＋数值漂移无守卫），但两条规则的并置未消解。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-A|UD-05|0": {
+    "basis": "判据：`git show HEAD:src/decompmoe/schedule.py | sed -n '239p'` 逐字见 leaf tensor 返回；`git show HEAD:openspec/specs/wayfinder/spec.md | sed -n '718,726p'` 逐字见该 Scenario；`git show HEAD:src/decompmoe/beta.py | sed -n '66,76p'` 见可微原语。来源裁决=PARTIALLY_REAL（ledger-verdict-field），主体成立、诉求已闭合，本轮不再欠动作。",
+    "note": "可观察事实仍成立但 spec 侧诉求已闭合：schedule.py 的 beta_effective 仍返回 leaf tensor（`return torch.tensor(float(beta_raw.clamp(...).item()))`），Phase 1–3 的 γ→β^eff 梯度仍为 0；而 HEAD wayfinder 已具名 Scenario「The γ gradient path exists only from Phase 4 onward」逐字写明 ∂β^eff/∂γ ≡ 0 for phases 1–3、Phase-4 重置点斜率 240/31，并要求 beta_effective 保持 gamma_p: float/leaf tensor——原条目要求的「spec 侧澄清」已落地，余下成分是设计如此。 本条进入待裁决表仅为请用户确认「撤案」这一裁定本身；技术诉求已闭合。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-A|UD-06|0": {
+    "basis": "判据：`git rev-parse --verify audit/sdd-review-2026-09-04` → f8e5b26；`git show audit/sdd-review-2026-09-04:REVIEW-LEDGER.md | wc -l` → 312；`git ls-tree -r dev --name-only | grep -c 'REVIEW-LEDGER.md'` → 0；`git diff --numstat dev audit/sdd-review-2026-09-04 -- REVIEW-LEDGER.md` → `312 0`；`git rev-list --left-right --count audit/sdd-review-2026-09-04...dev` → `1 290`。来源裁决=STILL_REAL（ledger-verdict-field）。",
+    "note": "台账仍未回流主干：分支 audit/sdd-review-2026-09-04 @ f8e5b26 上 REVIEW-LEDGER.md 为 312 行，dev 树中该路径计数 0；与 dev 比差异量为 `312 增 0 删`（纯新增，非条目原述的 201 增 63 删），分叉形态为该分支比 dev 少 1 个独有 commit、dev 领先 290（left-right = 1/290），即 dev 历史上的侧支而非无关分叉。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  }
+}

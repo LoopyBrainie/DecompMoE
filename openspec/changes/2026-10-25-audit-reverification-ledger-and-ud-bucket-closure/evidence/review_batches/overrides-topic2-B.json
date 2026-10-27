@@ -1,0 +1,194 @@
+{
+  "topic2-B|ARC-002|0": {
+    "basis": "git grep -n \"acos\" HEAD -- src/ → 零命中（仅 metrics.py:169 / sphere.py:526 的 docstring 提及 versine）；git show HEAD:tests/test_sphere.py | sed -n '562p' → \"theta_1_over_e = math.acos(15.0 / 16.0)  # arccos(1 − 1/β) at β=16\"；git show a87c3dc:tests/test_sphere.py | sed -n '251p' 同句 → 漂移区间为 a87c3dc..HEAD；git show HEAD:openspec/specs/decompmoe-skeleton/spec.md | sed -n '115p' → 逐字为 SHALL provide canonical_voronoi_angle(...) 行（未变）。",
+    "note": "审计文本的实质断言在 HEAD 仍成立（src/ 内既无 acos 也无 versine 实现，θ_{1/e} 只作为测试字面量存在），但 finding 记录的行号已失效：tests/test_sphere.py:251 → :562、wayfinder/spec.md:263 → :267、:251/:280-281 → :255/:284-285；skeleton/spec.md:115 逐字未变。坐标在 a87c3dc 时仍正确，漂移发生在 a87c3dc..HEAD 之间，故判坐标失效而非缺陷消解。",
+    "severity_after": "MINOR",
+    "verdict_after": "MOVED"
+  },
+  "topic2-B|FIX-002|0": {
+    "basis": "uv run python 复算：对 c_leaf 求梯度，pin 写法得 [32.0,0.0,0.0] 且 torch.equal(g,B*C)=True，翻转写法得 [-32.0,-0.0,-0.0] 且 =False；数值探针 logit(e1,-e1,β=4) = -8.0 vs +8.0。git show HEAD:tests/test_beta.py → :461 \"assert torch.equal(grad_c, B * C)\"、:218 \"assert distance.logit(e1, -e1, beta_val).item() == pytest.approx(-2 * beta_val, abs=1e-6)\"；git grep -c \"distance.logit(\" HEAD -- tests/ src/ → test_beta.py 13 处 + test_distance.py 2 处。消解 commit：de7f4cf（梯度侧）、be4607f（数值侧），均属 dde0e1d..HEAD 窗口。",
+    "note": "「distance.logit 的符号取向在 src/ 中是自由变量」已被消解：HEAD 的 tests/test_beta.py:461 以 torch.equal(grad_c, B * C) 在梯度侧钉死 ∂logit/∂c = β·C，:218 以 distance.logit(e1, -e1, β) == approx(-2β) 在数值侧钉死符号；翻转 beta*(inner-1.0) → beta*(1.0-inner) 会同时使二者变红。distance.logit 的数值求值点亦由 pin 的 2 处增至 15 处。",
+    "severity_after": "MAJOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-B|FIX-003|0": {
+    "basis": "全量套件变异（/tmp/dm_full 副本，基线 6 failed / 707 passed / 1 skipped）：M1 → 1 failed（test_empty_cell_mean_selection_is_structural）；denom=clamp_min(1.0) → 1 failed（test_centroid_driver_masked_mean_below_unit_soft_mass）；denom=clamp_min(1e-6)、denom=clamp_min(1e-9)、denom=n_i → 与基线逐条相同（存活）；仅跑 test_empty_cell_preserves_centroid + test_empty_cell_falls_back_to_the_previous_centroid 时三者全绿。git show HEAD:src/decompmoe/extraction.py → 分母为 torch.where(n_i > 0, n_i, torch.ones_like(n_i))。归档 change 2026-10-16-centroid-driver-soft-mass-ni-and-float32-invariant-frame 的 design.md:101/105/109 自述把 F1（denom=n_i）与 F3（clamp_min(1e-9)）登记为 MAJOR 并 Deferred。",
+    "note": "四个子缺陷两个消解、两个仍在：删守卫突变（mean → mean_n）现被 tests/test_extraction.py:519 的结构化 AST 断言杀掉，被禁的 clamp_min(1.0) 分母现被 tests/test_extraction_phase.py:170 杀掉；但「spec 明令禁止的 clamp_min(eps) 分母」这一形态仍不可检出（clamp_min(1e-6) 与 clamp_min(1e-9) 两个变体都能通过全量套件），且两个空胞守卫测试自身对该突变仍零判别力。「零张量夹具使被守护分支永不进入」一支已被 float64 夹具证伪。",
+    "severity_after": "MAJOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic2-B|FIX-004|0": {
+    "basis": "/tmp/dm_full 副本插桩（EMA 分支 use_old.any() 命中时打印）→ 全量 tests/test_extraction.py 实测「EMA_FALLBACK_FIRED 1」；同副本突变 use_old = norm < 1e-3 → 1 failed / 26 passed（test_near_zero_candidate_fallback）。git show HEAD:tests/test_extraction.py → :622 def test_near_zero_candidate_fallback（含 dtype = torch.double 与 Gram-Schmidt 阈值钉行）；引入 commit df4a1d2（post-pin）。",
+    "note": "「EMA 近零回退零覆盖」在 HEAD 已被消解：tests/test_extraction.py:622 改用 float64 夹具后，分支在每个种子下都确被进入（插桩实测触发 1 次），且阈值本身可被证伪（1e-9 → 1e-3 突变被杀）。原文「近乎不可达」一支亦已被来源自身复验推翻（精确抵消只发生在 s = 1.0，直接扫描该点即有约 12.2% 命中率）。",
+    "severity_after": "MAJOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-B|FIX-005|0": {
+    "basis": "uv run python 复算 HEAD 夹具（d_c=8，seed 0..199）：‖candidate‖ < 1e-9 者 59/200；141 个未触发种子中 normalize(candidate) == centroids[0] 者 0 个。在 /tmp/dm_full 副本把该测试的 torch.manual_seed(0) 改成 (7) 后，tests/test_extraction.py::test_phase_4_sgd_near_zero_candidate_fallback 变红（AssertionError: Invariant #4 fallback…）。git show HEAD:tests/test_extraction.py → :794 def test_phase_4_sgd_near_zero_candidate_fallback，夹具 grad[0] = centroids[0] / 1e-2 与 pin 逐字相同。",
+    "note": "「靠浮点巧合触发、非结构性保证」在 HEAD 仍成立：夹具一字未改，实测 200 个种子中仅 59 个把 ‖candidate‖ 压到 1e-9 阈值以下。但原文的后果「静默消失、无失败信号、分支未进入与分支行为正确在断言层面不可区分」被证伪：HEAD 的断言已强化为 torch.equal，种子一旦不触发，分支未进入会直接变红。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic2-B|FIX-008|0": {
+    "basis": "git show HEAD:scripts/lint_pointer_detector.py → 第 345 行附近逐字为 txt = (REPO / rel).read_text(encoding=\"utf-8\")，rel.replace(\"/\", \"\\\\\") 全仓只剩注释里的历史说明；uv run python scripts/lint_pointer_detector.py → exit 0，「checks executed: 84」「DETECTOR FIT: all checks passed」，第 5 节实跑 sites=5 actionable=0 historical=5 files=3。消解 commit 867bf2f（提交信息记录了真实 Linux 上的 FileNotFoundError）。批次判据 `git log 34b445a..HEAD -- scripts/lint_pointer_detector.py` 只证明文件被改过，不测缺陷本体。",
+    "note": "POSIX 致命路径拼接已被删除：HEAD 的 lint_pointer_detector.py 以 (REPO / rel) 原样拼接，并在本机 Linux 上跑完全部 84 项检查、exit 0，不再在第 5 节崩溃。原先「POSIX 上无法取得运行时后果」的保留已在本机解除。",
+    "severity_after": "CRITICAL",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-B|FIX-009|0": {
+    "basis": "git show HEAD:scripts/pointer_scan.py → scan() 内逐字为 p = root / rel（无反斜杠改写），其后 if not p.exists(): continue 仍在；uv run python 实测 tracked_files=108、scan() sites=5 / files=3 / actionable=0。消解 commit 867bf2f。",
+    "note": "scan() 不再静默返回空：HEAD 的 pointer_scan.scan() 实读文件并返回 5 个站点（3 个文件），不再是「送入 108 个受追踪文件、跳过全部、返回 []」。",
+    "severity_after": "CRITICAL",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-B|FIX-010|0": {
+    "basis": "git show HEAD:scripts/lint_pointer_detector.py → 第 5 节四条检查：len(live_actionable)==0、合成探针 len(ps.scan_line(...))>0、len(live)>0、live_floor = max(1, len(found)//LIVE_MIN_RATIO)（LIVE_MIN_RATIO=200）；实跑 84 checks 全过，第 4 节 sites=224 actionable=209 historical=15，第 5 节 sites=5 actionable=0 historical=5（全部为 historical，故全树只剩 historical 注解时门禁仍绿，而 live=[] 时第 3、4 条会红）。git show 945dd8b 提交信息自陈该比值今日为 floor 1。",
+    "note": "后果段两半，一半已消解一半仍在：「POSIX 上退化为对空集合的判定」已被 867bf2f 消解（本机 scan() 实读到 5 个站点）；但「门禁的通过条件依赖 historical ≥ 1 这一树状态」仍成立——945dd8b 新增的人口下限是 baseline 相对比值，今日 floor = 224//200 = 1，与 len(live) > 0 等价，其提交信息自陈「at today's numbers … adds little discriminating power over :336」。合成探针（不依赖树状态）在 pin 时即已存在，不是本轮新增。",
+    "severity_after": "MAJOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic2-B|FIX-012|0": {
+    "basis": "git show HEAD:scripts/lint_no_dead_defensive.py → PATTERNS 为单条 arity-agnostic 正则（TypeError|ValueError|OverflowError|ZeroDivisionError|RuntimeError，可重复逗号分隔）、SCAN_ROOTS=(\"src/decompmoe\", \"tests\")、_iter_sources 用 rglob 且跳过缓存目录、文件内无 JUSTIFIED_EXEMPTIONS 表。正对照（/tmp/dm_dd 副本注入 except (TypeError, ValueError, OverflowError) 与 except (ValueError, ZeroDivisionError)）→ 报 2 violations、exit 1；git show HEAD:src/decompmoe/schedule.py 第 44-53 行 → 该 try/except 已被替换为「No handler」注释。消解 commit 9be83c8。",
+    "note": "三处设计差异全部消解：正则改为 arity 无关（任意个名字取自同一「不可达」集合）、作用域改为 rglob 递归且含 tests/、豁免表删除改用 inline noqa；全仓唯一真实实例（schedule.py 的 try/except）也已被删除。实跑 exit 0 现在是「真无反模式」的绿，而非「无匹配」的绿。",
+    "severity_after": "MAJOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-B|FIX-013|0": {
+    "basis": "uv run python scripts/lint_no_line_pointers.py → exit 0，「C4 references judged: 527; ambiguous skipped: 312; placeholders skipped: 12」「39 of 49 file(s) matching SCAN_ROOTS x SCAN_SUFFIX were scanned; 10 excluded as this lint's own fixtures」，成因分解 A5 233 / A3 33 / A3b 26 / A1 17 / A4 3。",
+    "note": "本条的定量指控在 HEAD 已被推翻：C4 实见 851 处引用、判定 527（61.9%），不是「不足六分之一」；逃逸路径也已补上分类（5 个成因）与剔除集披露。但残余未消解：312 条被跳过（36.7%），其中 A1「落在不拥有该 id 的 peer spec」17 条即跨 capability 错指，按 id 解析无法检出——该根因仍由 OPX-4 承载。",
+    "severity_after": "MAJOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic2-B|FIX-014|0": {
+    "basis": "git show HEAD:CLAUDE.md 第 43 行逐字含「**`run_gates.py` 不在此例外内**——它以 `sys.executable -m pytest` 转发 pytest，裸 `python` 启动会让门禁在一个与代码无关的地方报红…必须 `uv run python scripts/run_gates.py`」；uv run python scripts/run_gates.py → 「GATE OK: all gates passed on a stable worktree」exit 0，末行「PASS  pytest — 713 passed, 1 skipped」；git show HEAD:scripts/run_gates.py → :816 rc, out = _run([sys.executable, \"-m\", \"pytest\", \"-q\"])。文档化 commit 69308f4（post-pin）。",
+    "note": "「结果的成立条件未被记录」已消解：CLAUDE.md §3 明文把 run_gates.py 排除在「可裸 python 执行」之外，并说明它以 sys.executable 转发 pytest、裸 python 会让门禁在与代码无关处报红，必须走 uv run；按该入口实跑为绿。代码仍以 sys.executable 转发（解释器同一性是有意设计），原文所指的文档缺口已闭。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-B|FIX-015|0": {
+    "basis": "git diff dde0e1d HEAD -- openspec/changes/archive/2026-09-23-07-fix-spec-territory-seeding-phase-0/tasks.md → 空（逐字节未变）；git cat-file blob HEAD:<该路径> → 15,320 字节，raw.decode('utf-8') 抛 UnicodeDecodeError start=32 end=34；按编码规则扫描最大非法子段 → 126 处（125 处含 0x3F，首处 offset 32 的 b'\\xe6\\xae?'，另 1 处为 offset 15318 的 b'\\xef\\xbc' 末位截断）。受追踪 blob 数由 pin 的 786 增至 HEAD 的 984。",
+    "note": "唯一无法 UTF-8 解码的受追踪 blob 在 HEAD 原样存在（15,320 字节，与 pin 逐字节相同），并被独立复算为 126 处最大非法子段——比原文「offset 32 单点」更严重：125 处是 0x3F 替换，另有 1 处是末位截断。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-016|0": {
+    "basis": "git show HEAD:src/decompmoe/metrics.py 第 73-74 行逐字为「# Private, NOT exported: req-1 pins the public surface at the 76-name union, so」/「# exposing the window as a public symbol would push it to 77 …」；git grep -n \"75-name|push it to 76\" HEAD -- src/ → 零命中；git show HEAD:src/decompmoe/__init__.py 第 13 行逐字为「entries: 76 names, plus the 3 dunders below for 79 in total (req-1)」。消解 commit bf0e123（post-pin）。",
+    "note": "全仓唯一残留的过期数字已改：HEAD 的 metrics.py 注释写「req-1 pins the public surface at the 76-name union, so exposing the window as a public symbol would push it to 77」，与 __init__.py 的 76/77/79 一致；「75-name union」在 HEAD 的 src/ 中 0 次命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic2-B|FIX-017|0": {
+    "basis": "git grep -n -F <各被引标题> HEAD -- openspec/specs/ src/ tests/ → 仅测试/源码侧的引用命中，openspec/specs/ 侧 0 命中；git show HEAD:openspec/specs/wayfinder/spec.md → :713「#### Scenario: Phase-2 entry γ reset saturates the operational clamp (float32 frame)」；git show HEAD:openspec/specs/decompmoe-skeleton/spec.md → :498 现行标题、:501 尾部含「The prior `[1 − 2ε, 1]` interval bound from the OLD `+ ε` formula is obsolete」。",
+    "note": "四处引号型标题引用在 HEAD 仍全部无法解析：src/decompmoe/schedule.py:137-138 的「Phase-2 entry γ reset places β^param in the cap-saturated region」、tests/test_loss.py:22 的「L_lb closed form on uniform routing」、:297 的「L_sep closed form degenerate boundary」、tests/test_sphere.py:1349/1356 的「Output norm bounded by [1 − 2ε, 1]」，在 openspec/specs/ 下均 0 命中；现行标题分别是 wayfinder/spec.md:713 与 skeleton/spec.md:498，而被引的旧界仍被 skeleton/spec.md:501 明文标作 obsolete。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-018|0": {
+    "basis": "git show HEAD:src/decompmoe/viz.py 前 5 行逐字为「\"\"\"6-module visualization toolchain Protocol stubs (Req 21).」「deferred to a §6/§7 waiver change (per CLAUDE.md §7 Out-of-Scope).」；git grep -c \"waiver\" HEAD -- openspec/changes/ → 仅 archive/2026-08-19-add-decompoe-skeleton-with-tdd-tests/design.md 与 2026-10-15 审计台账命中；git show HEAD:openspec/specs/wayfinder/spec.md 第 628-660 行 grep defer|waiver|stub|out-of-scope → 0 命中。",
+    "note": "唯一 deferral 记录仍在代码 docstring 且仍指向从未存在的 change：src/decompmoe/viz.py:1 仍写「Req 21」（可视化条款实为 wayfinder req-25，现 :628），:3-4 仍写「deferred to a §6/§7 waiver change」；openspec/changes/ 下的 waiver 仍只命中 2026-08-19 那次 change 自身与审计台账；req-25 的正文与其唯一 Scenario 仍无任何 deferral/waiver/stub 措辞。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-019|0": {
+    "basis": "git grep -o -E \"Req [0-9]+\" HEAD -- src/decompmoe/ → 88 处 / 14 文件；git show HEAD:openspec/specs/wayfinder/spec.md → :217「<a id=\\\"req-21\\\"></a>」+ :219「### Requirement: No Shared Expert (Pure Geometric Routing)」，可视化条款在 :626 的 req-25；git show HEAD:openspec/specs/decompmoe-skeleton/spec.md → :521 req-20 =「Beta Parameterization Operational Domain — D1 Module-Level Constants」、:579 req-22 =「Eight Metrics And Classification — CG Type Guard」。",
+    "note": "裸 Req N 仍在且更普遍：HEAD 的 src/decompmoe/ 共 88 处裸写、14 个文件（pin 为 24 处 / 13 文件），而 req-1…req-23 仍同时存在于 wayfinder 与 decompmoe-skeleton 且语义不同，capability 限定信息在文本中依旧不存在。错指一支原样成立：viz.py:1 的「Req 21」在 HEAD 仍指向 wayfinder req-21（No Shared Expert），而非可视化条款 req-25；tests/test_beta.py:536 的「Req 22 Operational Domain」仍把编号指向 skeleton req-22（Eight Metrics And Classification），而标题实际属 skeleton req-20。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-021|0": {
+    "basis": "python 遍历 git ls-tree -r --name-only HEAD -- openspec/changes 的 md 散文（剔除 evidence/，共 493 份），按三份 live spec 的 <a id> 集合判定悬空 → 74 处（分项同上）；git show HEAD:openspec/specs/governance/spec.md 的 anchor 序列为 req-gov-1…8、10…16（无 req-gov-9）；wayfinder 有 req-35 / req-38 但无 req-36。",
+    "note": "六个不存在的 anchor id 在 HEAD 的 openspec/changes/ 散文里仍被引用，共 74 处（req-36 ×39、req-gov-9 ×25、req-101 ×4、req-37 ×3、req-100 ×2、req-gov-33 ×1）；这 6 个 id 在三份 live spec 中一个都不存在，governance 的 req-gov-9 编号空档原样保留。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-023|0": {
+    "basis": "git grep -n \"竞争\" HEAD -- wayfinder/ src/ tests/ openspec/specs/ → 唯一命中 wayfinder/tickets/A6b-1.md:35；git show HEAD:wayfinder/tickets/A6b-1.md → :35「  - 竞争动力学辅助 β 更新」、:120「- 训练：c_i (EMA 0.99) + β_i (Projected SGD, β 自由学习)」。",
+    "note": "A6b-1.md:35 的「竞争动力学辅助 β 更新」在 HEAD 仍是全仓该短语唯一的可执行语境命中，仍无 (historical 标注)，且仍位于 Question 段；同文件 Resolution 段记录的仍是 Projected SGD 方案（β_i (Projected SGD, β 自由学习)），二者未被登记为取代关系。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-025|0": {
+    "basis": "自写行级插桩（sys.settrace + pytest 插件，/tmp/linetrace.py）在全量套件（713 passed, 1 skipped）上记录 src/decompmoe/metrics.py 的行命中：:162（SP return NaN）4 次；:56（R_H raise）、:174（D_chord return _ZERO）、:200 与 :206（MCI raise）、:237（CG return _ZERO）各 0 次。",
+    "note": "五个退化分支里只有 SP 全死一支在 HEAD 被覆盖（哨兵已改为 NaN，插桩命中 4 次）；R_H 的 n<2、D_chord 的 N_e<2、MCI 的 T_n≤0 与 total≤0、CG 的 grad.numel()==0 五个分支体在 713 个测试下仍 0 次执行。",
+    "severity_after": "MINOR",
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic2-B|FIX-026|0": {
+    "basis": "git show HEAD:tests/test_beta.py → :133 逐字为「yields `β_0 = 1.0350582488933886469` rather than the spec's」、:134 为「`β_0 = 1.035060160968266571803`。」；git show HEAD:src/decompmoe/config.py → beta_initial: float = 1.035（注释另记 1.0350601609682665718）。",
+    "note": "两个 β₀ 字面量在 HEAD 仍并存，且仍无任何制品记录哪一个属于哪个框架、差异来源未被溯源：tests/test_beta.py:133-134 的 1.0350582488933886469 与 spec 的 1.035060160968266571803。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-027|0": {
+    "basis": "ls -d .audit/*/ → 5 个子目录；stat .audit/README.md → mtime Sep 19 05:27（未更新）；ls -la .audit/audit-verification/ → 仅 audit-verification.md（208,803 B）与 README.md（4,728 B）。",
+    "note": "索引仍只描述 2 个子目录，而 .audit/ 实际有 5 个（spec-math-audit、audit-verification、reviews、gradual-review-2026-10-07、wayfinder-opsx-code-review）；索引 mtime 仍是 2026-09-19 05:27；被索引描述的 audit-verification 目录今日仍只有 2 个文件，所列 7 个 verify_*.py 与 4 份 log 确已不存在。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-028|0": {
+    "basis": "git rev-list --count 6593a06..HEAD → 153；git diff --name-only 6593a06..HEAD | wc -l → 628；sed -n '37p' .audit/wayfinder-opsx-code-review/README.md 逐字为「审计快照 HEAD 是 `188b9fb`（pin 后 9 个 commit）；此后仓库又前移，**pin 后已 30 个 commit**，累计改动 265 个文件…」；sed -n '13p' .audit/wayfinder-opsx-code-review/context/07-baseline-drift.md 仍写「审计基线是 pinned commit **6593a06**，而仓库 HEAD 已经是 **188b9fb**」。",
+    "note": "README 的推进量与实测的差距比审计时更大：仍写「pin 后已 30 个 commit，累计改动 265 个文件」，实测为 153 个 commit / 628 个文件；漂移表仍停在 6593a06 → 188b9fb 的 D01–D10 十行，故该议题全部位置引用的现时有效性依旧不可从工件内部判定。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-030|0": {
+    "basis": "git show HEAD:wayfinder/map.md 第 67 行逐字含「当前实况 23 ticket / 36 锚点 / 36 Requirements / 103 Scenarios，anchor 覆盖 100% 合规」；实测 openspec/specs/wayfinder/spec.md：### Requirement: 36、#### Scenario: 116、<a id=\"req-: 38。",
+    "note": "map.md:67 的 Scenario 计数注记仍写 103，而 HEAD 的 wayfinder/spec.md 实为 116 个 Scenario（Requirements 36、anchor 38 两项仍相符）；这是 req-gov-4 三条传染通道中唯一仍开放的一条——为消除 stale 而加的计数注记自身已 stale。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-031|0": {
+    "basis": "python 正则（要求 capability 名之前不是路径字符）扫描 git ls-tree -r --name-only HEAD -- openspec/changes openspec/specs 的 md 散文（剔除 evidence/）→ 484 处裸引用；git log --diff-filter=ADR --oneline -- wayfinder/spec.md → 空输出。",
+    "note": "裸 <cap>/spec.md 引用在 HEAD 增至 484 处（wayfinder/spec.md 215、governance/spec.md 190、decompmoe-skeleton/spec.md 79），而 git log --diff-filter=ADR 对 wayfinder/spec.md 仍为空——这些路径在仓库历史中从未存在，故任何按 id/路径枚举的检查依旧看不到它们。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-032|0": {
+    "basis": "python 扫描 git ls-tree -r --name-only HEAD -- openspec/changes/archive 的 120 份 tasks.md，正则 ^[ \\t]*-[ \\t]+\\[[ \\t]\\][ \\t]（MULTILINE）→ 32 个 change / 167 个框，贡献前三为 24 / 22 / 14，与来源自述一致；run_gates.py 实跑输出显示门禁只跑 lint_*.py 与 pytest，归档目录被排除。",
+    "note": "归档 tasks.md 的未勾选框数量与 pin 逐条相同：120 份归档 tasks.md 中仍有 32 个 change 含未勾选框、合计 167 个；归档制品不参与门禁，故该形态在门禁层面仍完全不可见。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-035|0": {
+    "basis": "git ls-tree -r --name-only HEAD -- <两个目录> → 各 0 个受追踪文件；git check-ignore -v openspec/changes/2026-09-26-followup-spec-wording-bugs-after-precision-disclosure → (NOT ignored)；git grep -o -F <裸名> HEAD -- openspec/ → 153 与 65（按全路径 openspec/changes/<name> 读数为 60 与 37）。",
+    "note": "两个空壳目录在 HEAD 仍无任何受追踪文件（git 结构上不追踪空目录），而引用它们的散文仍存在：按裸 change 名计 153 + 65 = 218 处。原文「被 .gitignore 排除，故 git status 无 ?? 条目」这一成因仍不成立（git check-ignore 对该路径返回 NOT ignored），真因是 git 不追踪空目录。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-036|0": {
+    "basis": "sed -n '15p;42p' .audit/wayfinder-opsx-code-review/context/06-known-false-positives.md → 「108 条原始 finding 里有 10 条被结构性反证推翻」与「## 1. A 组：被结构性反证推翻的结论（`NEVER_EXISTED`，17 条）」；python 读 .audit/wayfinder-opsx-code-review/_work/classified.json → archive-only 76 / opsx-change 102 / direct-fix 9 / user-decision 6 / conflicts 29 / dropped 41；同文件 :30/:32/:34/:35 自述 76 条主桶、收录 40 条、未收录 41 条。",
+    "note": "同一文件对「被证伪的 finding 数」仍给两个数：:15 写 10 条、:42 的 §1 标题写 17 条，7 条差额仍无解释；漏记的 archive-only 也仍存在——classified.json 主桶 76 条，文件只收录 40 条，未收录 41 条（其中若干条本身是 STILL_REAL 的实体缺陷）。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-038|0": {
+    "basis": "ls -la .audit/reviews/ → 24 个文件、其中 16 个 .py；对每个 .py 提取写入路径字符串得 7 个写回 .audit/reviews/ 的 harness；grep -nE \"open\\(|write_text|\\.write\\(|json\\.dump\" .audit/reviews/_verify_rtol.py 与 _dbg.py → 无命中（无落盘输出）；_count_entries.py 写 .audit/reviews/_states_{name}.txt，_count_baseline{,2}.py 与 _count_declarations.py 写 .audit/wayfinder-opsx-code-review/lists/*.md。",
+    "note": "harness 的落盘缺口未变且更重：.audit/reviews/ 现有 16 个 .py harness（审计时 12 个），其中 _verify_rtol.py（头号 F-9 rtol finding 的来源）、_dbg.py、_verify_findings.py、_validate_survivors{,2}.py、_check_lint_regression.py 仍无任何落盘输出；同时现有 7 个 harness 把输出写回 .audit/reviews/（_axisC_inventory.json、_mutation_results{,2,3}.json、_states_*.txt、_verify_numbers.json），重跑仍会覆盖先前的证据文件，另有两个 harness 直接回写审计台账 md。",
+    "severity_after": "MAJOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-040|0": {
+    "basis": "python 按 splitlines 口径计数 → .audit/audit-verification/audit-verification.md 2354、.audit/spec-math-audit/spec-math-audit.md 1019、.audit/spec-math-audit/audit-report.md 593、.audit/spec-math-audit 目录合计 4761；grep 声明值 → audit-verification/README.md:11「| `audit-verification.md` | 2353 |」、spec-math-audit/README.md:14「(1018 行 / 106 KB)」、:33「| `spec-math-audit.md` | 1018 | 106,573 |」、:34「| `audit-report.md` | 592 | 43,209 |」。",
+    "note": "三份 README 的自报行数与实测的 off-by-one 原样保留：audit-verification/README.md 声明 2353、实测 2354；spec-math-audit/README.md 声明 1018/592、实测 1019/593；其尺寸表声明目录合计 4399、实测 4761——同一目录的尺寸在同树内仍无单一权威。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-043|0": {
+    "basis": "git show HEAD:tests/test_a3_contract_alignment.py → :600 与 :601 两行原文逐字为 assert float(metrics.UR(torch.zeros(16))) == 0.0 与 assert float(metrics.UR(torch.zeros(4, 16))) == 0.0；git show HEAD:openspec/specs/governance/spec.md 的 req-gov-1 义务 1（整数闭式用裸 ==）与义务 2（闭式浮点用 pytest.approx(value, abs=...)）文本中无「定义为精确的浮点」条款；scripts/lint_no_implicit_relative_tolerance.py 只覆盖带 rtol 参数的比较器族，对裸 == 无约束。",
+    "note": "裸 == 钉定浮点字面量的写法逐字仍在 HEAD：tests/test_a3_contract_alignment.py:600/:601 仍是 assert float(metrics.UR(torch.zeros(16))) == 0.0 与 …torch.zeros(4, 16))) == 0.0；req-gov-1 的义务 1/2 仍只覆盖「整数闭式」与「闭式浮点」两类，未声明「定义为精确但以浮点书写」这一形态，故本项仍落在该二分未覆盖的区间内。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-044|0": {
+    "basis": "git show HEAD:wayfinder/map.md 第 54/55 行逐字含「**球面几何自洽**：θ_Voronoi 25.75° *(historical, θ_Voronoi 25.75°; superseded by spec req-11 …」与「球面几何仍自洽（θ_Voronoi≈52° *(historical, θ_Voronoi≈52°; superseded by spec …」，第 45 行以「**A2-2 修订**：去掉 head 索引 h，符号退化为 per-layer `C_t^l / c_i^l / Σ_i^l / P_i^l`」收尾、全行无 (historical；git show HEAD:wayfinder/tickets/A5-3.md → :30「**锁定：(S) Standard MoE Scaling（Mixtral 风格）+ 以下 MVP 默认值**」、:32「### 1. Dimension Scaling（4070 MVP 终态）」。",
+    "note": "四处 (historical, …) 标注的粒度仍不一致：map.md:54/:55 仍只覆盖同一行的某一个量而放过同行其余量（N_e=64 / Capacity Factor 32x / β schedule 1.0→16 / θ_Voronoi≈52°），map.md:45 的 A2-2 修订仍只有正文措辞而无 (historical 标记，最弱的一处仍只记「修正」事件而无旧值。原文所引 A5-3.md:28/:33 与 A1-1.md:44 坐标已漂（实为 :30/:32 与 :45），原文自注亦已承认。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  },
+  "topic2-B|FIX-045|0": {
+    "basis": "git show HEAD:openspec/specs/decompmoe-skeleton/spec.md → :492「<a id=\\\"req-19\\\"></a>」、:494「### Requirement: Spherical L2 Normalization — max(…z…, ε) Formula」、:498 现行 Scenario 标题「Output norm equals 1.0 for `‖z‖₂ ≥ ε` (and 0 for `z = 0`)」、:501 单行 THEN（头部含 γ_{d_c} := (d_c − 1)·u / (1 − (d_c − 1)·u) 与 eps = 2.220446049250313e-16，尾部含「The prior `[1 − 2ε, 1]` interval bound from the OLD `+ ε` formula is obsolete」）；wc -m 该行 = 1987 字符。tests/test_sphere.py:1349/1356 仍引该已作废标题。",
+    "note": "单行承载两职的结构未变且更重：HEAD 的 decompmoe-skeleton/spec.md:501 仍是 req-19 Scenario 1 的一条 THEN 子句，头部是完整容差公式与「DISPLAY FORM, not a normative equality」限定，尾部是旧界 [1 − 2ε, 1] 的 obsolete 标记；该行实测 1,987 字符（pin 时 1,658），作废标记与被作废标题仍压在同一行，「旧界仍可达」仍比「旧界已作废」更易被检索命中。",
+    "severity_after": "MINOR",
+    "verdict_after": "STILL_REAL"
+  }
+}

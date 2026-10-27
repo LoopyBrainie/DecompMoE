@@ -1,0 +1,6 @@
+344bb1f10448c4d65a1ca3807de3749097242de00442d1bb6177ebda2346122b  openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/evidence/inputs/topic1-opsx-changes.md
+7140710d9cc5958cff53130d461bf9e3913ddcff7c5e75b1c0f0d7ce06458cf6  openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/evidence/inputs/topic1-direct-fixes.md
+6ef5c7f8c83fdde98fcd1c026bbde88d0bb3f104047df5d1411356ca29382f01  openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/evidence/inputs/topic2-opsx-changes.md
+8ba8a265713f664464b786de931c23167109ee052da9fe37a1fed8f327b0dba9  openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/evidence/inputs/topic2-direct-fixes.md
+da9424e5a5b51338606fed566eba2ef708309888df896c3051696a43000e8d32  openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/evidence/inputs/topic1-classified.json
+c119be5362bef51c064b4950854878add2564dea80ca15c45710fc7632fad54d  openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/evidence/inputs/topic2-classified.json

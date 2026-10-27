@@ -1,0 +1,122 @@
+{
+  "topic1-B|DF-01|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；本批 special facts：坐标 ABSENT_UNREACHABLE ⇒ 判 UNVERIFIABLE（弃权），不得转 NEVER_EXISTED。实测命令：`find . -maxdepth 6 -name 'mut[0-9]' -print`（0 行）、`find . -maxdepth 6 -name '_mut4_scripts' -print`（0 行）、`find . -maxdepth 6 -name '_ur_probe_plugin.py' -print`（0 行）、`find . -maxdepth 6 -name '_final_report_full.md' -print`（0 行）。仓内可核的后续记录：`openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D2（实测 13 棵副本树、每棵 476 文件，且清单所引 `audit/mut1/metrics.py` 路径本身不存在）与 `tasks.md` 2.2（13/13 已删除，rm exit 0）——该记录描述的是审计方机器的磁盘态，本仓无法复核。",
+    "disposition": "NO_ACTION",
+    "note": "被引坐标 `audit/mut1/metrics.py`（变异副本目录 audit/mut1）在本仓不可达：`find . -maxdepth 6 -name 'mut[0-9]' -print` 0 命中，`.audit/wayfinder-opsx-code-review/` 下只有 context/、lists/、_work/、README.md、REVIEW-LEDGER.md，无任何 mut1/mut4/mut7 副本树。缺的是「这些 harness 当时显示了什么」，不是「副本不在」，故不作证伪。条目称副本带变异、在副本目录里跑 pytest 会得到相反结论，这两点只能由审计方在自己机器上重跑 mutation harness 定案。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MAJOR",
+    "structural_disproof": false,
+    "verdict_after": "UNVERIFIABLE"
+  },
+  "topic1-B|DF-02|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；本批 special facts：ABSENT_UNREACHABLE ⇒ UNVERIFIABLE（弃权，不作证伪）。实测命令：`find . -maxdepth 6 -name 'mut[0-9]' -print`（0 行）、`ls .audit/wayfinder-opsx-code-review/`（无 mut1）。事实更正来源：`openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D2「纠正四：DF-02 的『.git 子树』不成立」与「纠正二：范围低报（实有 13 棵）」。",
+    "disposition": "NO_ACTION",
+    "note": "被引坐标 `C:/Users/LamKo/.claude/projects/D--myProject-DecompMoE/a553f54e-8635-46b2-a435-55d871698d88/audit/mut1` 指向审计方本机（Windows 路径），在本仓不可达：`.audit/` 下无 mut1 目录。条目所称「完整副本含 .git / .codegraph / .pytest_cache / .claude 子树」在本仓无从核对；仓内归档记录 `openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D2 更正了这条：.git 是 57 字节的 gitdir 指针文件而非子树，且实际副本树为 13 棵而非 1 棵。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MEDIUM",
+    "structural_disproof": false,
+    "verdict_after": "UNVERIFIABLE"
+  },
+  "topic1-B|DF-03|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；本批 special facts：ABSENT_UNREACHABLE ⇒ UNVERIFIABLE（弃权）。实测命令：`find . -maxdepth 6 -name 'mut[0-9]' -print`（0 行）、`find . -maxdepth 6 -name '_mut4_scripts' -print`（0 行）。事实更正来源：`openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D2「纠正五：DF-03 的『3 个伴生脚本』含一个 .pyc」。",
+    "disposition": "NO_ACTION",
+    "note": "被引坐标 `.../audit/mut4` 指向审计方本机，本仓不可达：`find . -maxdepth 6 -name 'mut[0-9]' -print` 0 命中。条目称 mut4 内 `mut4/src/decompmoe/sphere.py` 带变异且伴生目录 `_mut4_scripts` 有 3 个文件——两者均只存在于审计方机器。仓内归档记录还指出清点口径本身有误：`_mut4_scripts` 的 3 个文件里 `__pycache__/probe_plugin.cpython-313-pytest-9.1.1.pyc` 是编译产物，手写脚本为 2 个。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MEDIUM",
+    "structural_disproof": false,
+    "verdict_after": "UNVERIFIABLE"
+  },
+  "topic1-B|DF-04|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；本批 special facts：ABSENT_UNREACHABLE ⇒ UNVERIFIABLE（弃权）。实测命令：`find . -maxdepth 6 -name 'mut[0-9]' -print`（0 行）、`find . -maxdepth 6 -name '_ur_probe_plugin.py' -print`（0 行）。事实更正来源：`openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D2「纠正一：清单引用的路径全部不存在」。",
+    "disposition": "NO_ACTION",
+    "note": "被引坐标 `.../audit/mut7` 指向审计方本机，本仓不可达：`find . -maxdepth 6 -name 'mut[0-9]' -print` 0 命中。条目称 mut7 内 `mut7/src/decompmoe/gating.py` 带变异、伴生探针 `_ur_probe_plugin.py` 在——两者均不可及。归档记录同样指出：清单所引 `audit/mut7/gating.py` 路径本身不存在，真实路径多一层 `src/decompmoe/`。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MEDIUM",
+    "structural_disproof": false,
+    "verdict_after": "UNVERIFIABLE"
+  },
+  "topic1-B|DF-05|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；本批 special facts：ABSENT_UNREACHABLE ⇒ UNVERIFIABLE（弃权）。实测命令：`find . -maxdepth 6 -name '_final_report_full.md' -print`（0 行）、`ls .audit/wayfinder-opsx-code-review/`。行号更正来源：`openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D3「纠正一：行号错（实际 1662 行）」；处置按本批 special facts 取 USER_DECISION，实体性质记为「审计报告自身文本，位于 gitignored 的 .audit 树内，本轮不可编辑」。",
+    "disposition": "NO_ACTION",
+    "note": "被引坐标 `_final_report_full.md:1652`（审计报告 §11 第 9 条正文）在本仓不可达：`find . -maxdepth 6 -name '_final_report_full.md' -print` 0 命中；`.audit/` 是被 .gitignore 排除的审计树，报告本体不在其中。本条的残余实体是审计报告自己的文字（gitignored、本轮不改），按本批口径转人工：审计需自行确认清理是否已落地并修正报告行号——归档记录 D3 已更正该行为 1662 行（1652 行是无关的另一条）。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MEDIUM",
+    "structural_disproof": false,
+    "verdict_after": "UNVERIFIABLE"
+  },
+  "topic1-B|DF-06|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；本批 special facts：ABSENT_UNREACHABLE ⇒ UNVERIFIABLE（弃权）。实测命令：`find . -maxdepth 6 -name '_mut4_scripts' -print`（0 行）、`find . -maxdepth 6 -name '_ur_probe_plugin.py' -print`（0 行）。对照记录：`openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D4（两条伴生路径在审计方机器上大小与时间戳逐字相符，但未读取执行以确认其可重建对应变异）。",
+    "disposition": "NO_ACTION",
+    "note": "被引坐标 `.../audit/_mut4_scripts` 与 `audit/_ur_probe_plugin.py` 均指向审计方本机，本仓不可达：`find . -maxdepth 6 -name '_mut4_scripts' -print` 与 `find . -maxdepth 6 -name '_ur_probe_plugin.py' -print` 各 0 行。条目称前者 3 个文件、后者 807 字节、时间戳 Oct 1 00:18——字节数与时间戳都无法在本仓复核。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MINOR",
+    "structural_disproof": false,
+    "verdict_after": "UNVERIFIABLE"
+  },
+  "topic1-B|DF-07|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；HEAD 实测命令：`git branch -a -vv`、`git worktree list`、`git branch --merged dev`、`ls .git/worktrees`。修复过程记录见 `openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D7 与 `tasks.md` 3.1–3.5（勾选，worktree remove 与分支删除均已执行）。分支/工作树删除不经由本仓 commit，故不记 FIXED_BY_COMMIT；残留一项属仓库卫生，可直接修（`git branch -d review/fix-math-consistency-audit-2026-08`，不动远端）。",
+    "disposition": "DIRECT_FIX",
+    "note": "四类残留中三个实例在 HEAD 已不存在：`git branch -a -vv` 无 `worktree-agent-aaca167863d597599` / `worktree-agent-ae19e963fe5074bcf` / `feat/auto-20260904-b6fca17d` / `worktree/quiet-forest-039d`；`git worktree list` 仅 1 项（主工作树），`ls .git/worktrees` 报 No such file or directory，即「未 prune 的 worktree 注册」亦已清除。仓内记录 `openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/tasks.md` 3.1–3.5 已勾选（先 remove worktree 再删分支，两个孤儿分支用 -D 删除）。仍存一类同型残留：`git branch --merged dev` 列出 `review/fix-math-consistency-audit-2026-08`（532f853，已合入 dev 未删除；origin 同名分支仍在，故归档 change 明确把删除划出本轮范围）。故条目主体已消解，但「已合未删」这一类仍有活实例，范围需收窄。",
+    "severity_after": "MINOR",
+    "structural_disproof": false,
+    "verdict_after": "PARTIALLY_REAL"
+  },
+  "topic1-B|DF-08|0": {
+    "basis": "修复 commit f6461d7（2026-10-02，'fix(a2-errata): correct the A-2 spec defects, then repair the math that correction broke'），为 HEAD 祖先且在 pin 6593a06 之后；实测命令：`git log --oneline -S'66_336' -- openspec/specs/wayfinder/spec.md`（仅 f6461d7）、`git show 6593a06:openspec/specs/wayfinder/spec.md | grep -n '0\\.83'`（383 行）、`grep -n '0\\.83' openspec/specs/wayfinder/spec.md`（405 行，prior 标注）、`grep -n '66_336' tests/test_config.py`、`grep -n '0.001977' tests/test_extraction.py`。另见 `openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D5（判定该条为 FALSE：行号错 19 行、实体已在源头根除、前提 0.05% 守护不存在）。",
+    "disposition": "NO_ACTION",
+    "note": "缺陷已在源头根除。pin 态 req-17 正文写的是 live 值 `33_040 MACs = 66_080 FLOPs` / `~0.83%`（`git show 6593a06:openspec/specs/wayfinder/spec.md` 中该行在 383 行，条目锚点 382 落在一行空白上，pin 与 HEAD 的 382 行都是空行）。HEAD 的 `grep -n '0\\.83' openspec/specs/wayfinder/spec.md` 只命中 405 行，且该行已把 0.83% 显式标为 prior（「the prior 33_040 MACs = 66_080 FLOPs / ~0.83% omitted the step-(3) cross-head mean」），live 闭式改为 `33_168 MACs = 66_336 FLOPs` / `~1.22%`（req-17 anchor 在 401 行）。守护已存在：tests/test_config.py:196 `assert extract_c_flops == 66_336`、tests/test_config.py:172 `assert net_delta == 288`、tests/test_extraction.py:286 `pytest.approx(0.001977, abs=1e-6)`。条目前提「同组 0.05% 也有守护」不成立：该值与其测试被 2026-10-02-audit-a2-errata 故意替换为 0.436%，由 test_flops_routing_cross_req_net_delta_288 守护。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MINOR",
+    "structural_disproof": false,
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-B|DF-09|0": {
+    "basis": "修复 commit 92a937a（2026-10-05，'chore(gitignore): ignore root-level audit scratch so \"git add .\" cannot sweep it in'），为 HEAD 祖先且在 pin 6593a06 之后；实测命令：`ls -d _staged`（不存在）、`git ls-files --others --exclude-standard`（36 项，全在本轮两个待落地 change 目录内）、`git ls-files --others --exclude-standard | grep -v '^openspec/changes/2026-10-25-'`（0）、`git log -1 --format='%h %ad %s' --date=short 92a937a`、`git show --stat 92a937a`（.gitignore +14 行）。另见 `openspec/changes/archive/2026-10-05-audit-df-list-fact-corrections/design.md` D8（`_staged/` 不存在、从未入库、未跟踪 spec.md 副本 0 命中）与 `tasks.md` 4.1–4.3（.gitignore 补模式已落地）。",
+    "disposition": "NO_ACTION",
+    "note": "实体在 HEAD 不存在，且残留的结构风险已由 commit 关闭。`_staged/` 不存在：`ls -d _staged` → No such file or directory，且从未入库。未跟踪文件中唯一的 spec.md 是 `openspec/changes/2026-10-25-add-ticket-drift-guard/specs/governance/spec.md`（58 行的 spec delta，首行为 '# Spec Delta' + '## ADDED Requirements'），不是 live spec 的重复副本；`git ls-files --others --exclude-standard | grep -v '^openspec/changes/2026-10-25-'` → 0，即「未跟踪垃圾 + `git add .` 会把 spec 副本扫进版本控制」这一组合已不成立——`.gitignore` 现有 root-anchored 模式（46–54 行）覆盖根级 scratch。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "MINOR",
+    "structural_disproof": false,
+    "verdict_after": "FIXED_BY_COMMIT"
+  },
+  "topic1-B|UD-01|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；HEAD 实测命令：`git merge-base main dev; echo exit=$?`（1）、`git rev-list --count main`、`git rev-list --count dev`、`git rev-list --count main..dev`、`git show 051f247 --stat`（2 files）。A-8 桶另由 `openspec/changes/2026-10-25-audit-reverification-ledger-and-ud-bucket-closure/evidence/ud-bucket-closure.md` §1 UD-01 单独收口（维持推迟），本行只按本条目证据设定；重开条件：main 与 dev 出现共同祖先，或用户改判「仅维护 dev」并据此修订 CLAUDE.md §4。",
+    "disposition": "USER_DECISION",
+    "note": "拓扑事实未变：`git merge-base main dev` 退出码 1（无共同祖先），`git rev-list --count main` = 1、`git rev-list --count dev` = 330、`git rev-list --count main..dev` = 330，main 的 root 仍是 `051f247 Initial commit`（只含 .gitignore 与 LICENSE）。条目正文记的「174/174」已过期——该计数随 dev 前进变为 330/330，结论（分母退化为全量）未变。审计已登记用户此前选择「仅 push dev」，本轮维持推迟，不擅自建立 main 通道。",
+    "severity_after": "MAJOR",
+    "structural_disproof": false,
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-B|UD-02|0": {
+    "basis": "来源裁决=PARTIALLY_REAL（ledger-verdict-field）→ 依 HEAD 事实改判 STILL_REAL；HEAD 实测命令：`git branch -a`（无 release）、`git tag | wc -l`（0）。A-8 桶另由 evidence/ud-bucket-closure.md §1 UD-02 单独收口（维持推迟）；重开条件：出现第一次正式发版（release 分支存在且带 tag），或用户改判「不保留出埠通道」。",
+    "disposition": "USER_DECISION",
+    "note": "出埠口仍不存在：`git branch -a` 无 `release`（本地与 origin/ 均无），`git tag | wc -l` = 0。审计原判 PARTIALLY_REAL（「分支缺失是硬事实，但远端/历史层面是否存在过等价出埠动作是独立问题」）；按「实体是否仍然成立」重判为 STILL_REAL——CLAUDE.md §4 的合并顺序约束与禁止清单仍以一个不存在的分支为前提。维持推迟：本轮不建 release、不打 tag。",
+    "severity_after": "MAJOR",
+    "structural_disproof": false,
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-B|UD-03|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field），但存在更晚的显式复验：`.audit/wayfinder-opsx-code-review/lists/errata-ud-bucket-2026-10-10.md`「UD-03 — 证据不可及（pending-evidence，非撤案）」，与 evidence/ud-bucket-closure.md §1 UD-03（判 UNVERIFIABLE）。后者所记 NO_ACTION 是「本轮无可执行动作 + 登记重开条件」，不是证伪。实测命令：`ls -d workflows`、`git ls-files | grep -c 'wf_'`、`git log --oneline --all -- 'workflows/wf_fd517ac0-d53.json'`。A-8 桶由该 closure 单独收口，本行只按本条目证据设定。",
+    "disposition": "NO_ACTION",
+    "note": "被引证据 `workflows/wf_fd517ac0-d53.json` 在本仓不可达：`ls -d workflows` → No such file or directory；`git ls-files | grep -c 'wf_'` = 0；`git log --oneline --all -- 'workflows/wf_fd517ac0-d53.json'` = 0 行。三条 hand-back 的结论能否直接采纳取决于那份 journal 的内容，本仓既不能确认也不能否认，故弃权。弃权不等于关闭：重开条件（审计方提供 journal 副本 / 其产出以可版本化形式进入本仓 / 用户直接裁决「带封条的 hand-back 能否直接采纳」）已在 evidence/ud-bucket-closure.md §1 UD-03 登记，本条不得静默消失。",
+    "severity_after": "MAJOR",
+    "structural_disproof": false,
+    "verdict_after": "UNVERIFIABLE"
+  },
+  "topic1-B|UD-04|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）；HEAD 实测命令：`grep -n 'wayfinder/map.md' CLAUDE.md`（21）、`grep -n '非约束' CLAUDE.md`（92、94）、`grep -n 'req-gov-4' openspec/specs/governance/spec.md`（174 为 anchor 行）。坐标更正依据 `.audit/wayfinder-opsx-code-review/lists/errata-ud-bucket-2026-10-10.md` UDE-6「:51 只是 §4 的 dev 行，不是这三个落点」。A-8 桶另由 evidence/ud-bucket-closure.md §1 UD-04 单独收口（残余交漂移守卫 change，语义选择属用户裁决）。",
+    "disposition": "USER_DECISION",
+    "note": "张力的两端在 HEAD 都还在：`CLAUDE.md:21` 把 `wayfinder/map.md` + 23 tickets 列为真相源第 4 档「参考性、非约束性」；`CLAUDE.md:92`（§8 2026-08-21 裁决）同向；`CLAUDE.md:94`（§8「非约束性」的确切含义）仍要求 ticket 端维护 `(historical, …)` 标注；`openspec/specs/governance/spec.md:174` 的 `req-gov-4` 仍把该维护义务形式化为硬义务。条目坐标 `CLAUDE.md:51` 指错落点（那是 §4 的 dev 行，不是三个落点），本批机械坐标（CLAUDE.md:48 → §4 表 main 行）也落在 UD-01 的条款上。残余（维护义务无责任人/检查点）由待落地的 `2026-10-25-add-ticket-drift-guard` 承接；「是否继续要求维护 ticket」仍是语义选择，本轮不代为决定。",
+    "severity_after": "MAJOR",
+    "structural_disproof": false,
+    "verdict_after": "STILL_REAL"
+  },
+  "topic1-B|UD-05|0": {
+    "basis": "PROTOCOL §1 NEVER_EXISTED（条款本已写明，属结构性反证），structural_disproof=true；来源裁决=PARTIALLY_REAL，但更晚的显式复验 `.audit/wayfinder-opsx-code-review/lists/errata-ud-bucket-2026-10-10.md`「UD-05 — 撤案（已记录的设计选择被重复上报）」与 evidence/ud-bucket-closure.md §1 UD-05（判 NEVER_EXISTED、处置 NO_ACTION）覆盖之。实测命令：`grep -n 'The γ gradient path exists only from Phase 4 onward' openspec/specs/wayfinder/spec.md`（722）、`sed -n '725,726p' openspec/specs/wayfinder/spec.md`、`grep -n 'def beta_effective' src/decompmoe/schedule.py`（185）。缺陷主体不存在，severity 置空（同 topic-2 先例 decisions-topic2-A.json 的 FIX-034）。A-8 桶由该 closure 单独收口。",
+    "disposition": "NO_ACTION",
+    "note": "撤案：spec 早已写明该性质，被指称的实体（「spec 未澄清 Phase 1–3 梯度是否存在」）从未存在。`grep -n 'The γ gradient path exists only from Phase 4 onward' openspec/specs/wayfinder/spec.md` → 722 行；725 行写 `∂β^eff/∂γ ≡ 0` for phases 1–3（Phase 1 是常量 1.0，Phase 2–3 是上截断饱和），726 行写 Phase 4 在 γ' = ln(15/16) 处 `∂β^eff/∂γ' = 240/31 ≈ 7.7419355`——与条目正文自带的 7.742 一致。src 侧 `src/decompmoe/schedule.py:185` 的 `beta_effective(gamma_p: float, ...)` 返回 leaf tensor，正对应 spec 明写的设计。注意：撤案成立的是「spec 没写这条」不成立，不是「Phase 1–3 存在 γ 梯度通路」。 重开条件：拿到该坐标在本机/审计树的可复算判据（审计方重跑原命令或提供可核的 commit 证据）后即可定案。",
+    "severity_after": "",
+    "structural_disproof": true,
+    "verdict_after": "NEVER_EXISTED"
+  },
+  "topic1-B|UD-06|0": {
+    "basis": "来源裁决=STILL_REAL（ledger-verdict-field）→ 依 HEAD 实测改判 PARTIALLY_REAL；更晚的显式复验 `.audit/wayfinder-opsx-code-review/lists/errata-ud-bucket-2026-10-10.md` UDE-3（差异量 201/63 为假）与 UDE-4（「已分叉」为假），以及 evidence/ud-bucket-closure.md §1 UD-06（判 PARTIALLY_REAL，处置用户裁决：台账本体是否以何种形态回流版本控制）。实测命令如 note 所列（git merge-base / git rev-list --left-right --count / git diff --numstat / git ls-tree -r dev / diff 逐字节比对）。A-8 桶由该 closure 单独收口。",
+    "disposition": "USER_DECISION",
+    "note": "条目两处事实陈述为假、一处仍成立。实测：`git merge-base audit/sdd-review-2026-09-04 dev` = d52f8be5（共同祖先存在，故「与主干分叉」为假），`git rev-list --left-right --count audit/sdd-review-2026-09-04...dev` = 1 / 290（该分支是 dev 的严格祖先 + 1 个 commit，非分叉）；`git diff --numstat audit/sdd-review-2026-09-04 -- REVIEW-LEDGER.md` = 0 312（dev 树中该文件缺席，故 312 行全计为删除，不是「201 增 63 删」的内容差异）；`git ls-tree -r dev --name-only | grep -c REVIEW-LEDGER` = 0；`diff <(git show audit/sdd-review-2026-09-04:REVIEW-LEDGER.md) .audit/wayfinder-opsx-code-review/REVIEW-LEDGER.md` 输出为空（两份逐字节相同）。仍成立的那一半：台账本体从未进入 dev 树——这是可读性问题，不是丢失（内容仍在分支 f8e5b26 与远端，工作树副本与分支版本逐字节相同）。",
+    "severity_after": "MINOR",
+    "structural_disproof": false,
+    "verdict_after": "PARTIALLY_REAL"
+  }
+}
