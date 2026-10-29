@@ -150,12 +150,14 @@ def gamma_reset_for_phase2() -> float:
     schedule cap rather than by the value of `β^param`.
 
     Why `0.0` and not something closer to the saturation boundary: the exact
-    threshold is `γ* = logit(0.49841943…) = −0.006319770250253427`, whose
-    margin is `≈ 0` **by construction** — it is the boundary, not a safe
-    operating point. The rounded literal `−0.006318` does saturate, but only
-    by `1.41e-5` in exact arithmetic, so `0.0`'s margin of `5.04e-2` is
-    `≈ 3574×` larger. (Note `logit(0.498420) = −0.006320021…` overshoots past
-    `γ*` and does **not** saturate at all — margin `−2.0e-6`.) `γ = 0` is
+    threshold is `γ* = logit(σ(γ*))`, where `σ(γ*) = (cap − 0.1)/31.9 =
+    0.498420062695924765` with `cap = 15.9996`, i.e. `γ* =
+    −0.006319770250253427`, whose margin is `≈ 0` **by construction** — it is
+    the boundary, not a safe operating point. The rounded literal `−0.006318`
+    does saturate, but only by `1.41e-5` in β-space (exact arithmetic), so
+    `0.0`'s margin of `5.04e-2` is `≈ 3570×` larger. (Note `logit(0.498420) =
+    −0.006320021…` overshoots past `γ*` and does **not** saturate at all —
+    margin `−2.507862e-07`.) `γ = 0` is
     additionally the fixed point
     of decoupled weight decay, so in Phase 3 — where `phase_step_frozen_names(3)`
     is `{"c_i"}` and `beta_i` is therefore unfrozen — the weight-decay term

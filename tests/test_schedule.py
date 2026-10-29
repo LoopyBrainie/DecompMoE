@@ -191,7 +191,10 @@ def test_gamma_reset_for_phase4_boundary_continuity() -> None:
     at phase-4 entry places β^eff exactly at the phase-3 exit value 16.0.
     """
     g_reset = schedule.gamma_reset_for_phase4(16.0)
-    assert g_reset == pytest.approx(math.log(15.0 / 16.0), abs=1e-4)
+    # `abs=5e-6` is the half-unit of the spec's 5-decimal display literal
+    # `−0.06454` (skeleton req-20 / wayfinder req-26); the previous `abs=1e-4`
+    # was 20x that half-unit and admitted a reset wrong by up to 1e-4.
+    assert g_reset == pytest.approx(math.log(15.0 / 16.0), abs=5e-6)
     # Spec req-26 ("Operational Domain γ' Reset Closed-Form Worked Example")
     # literal pin: `gamma_reset_for_phase4(16.0) ≈ -0.06454`, stated at 5-decimal
     # display precision. The assertion above re-derives the formula
