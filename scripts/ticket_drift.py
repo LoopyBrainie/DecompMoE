@@ -86,8 +86,13 @@ VARIANTS: dict[str, tuple[str, ...]] = {
 }
 
 #: The vocabulary as declared by req-gov-17's body.
+#: The vocabulary declaration. It is delimited by the END OF ITS LINE, with a
+#: terminating period optional: the declaration is a bullet line in the
+#: corpus, and requiring the period made the loader reject a well-formed
+#: declaration that simply ended with the line break. Line delimitation also
+#: keeps the match from swallowing the prose that follows the bullet.
 _VOCAB_DECL_RE = re.compile(
-    r"the eligible tokens MUST be exactly\s+(.+?)\.\s*(?:\n|$)", re.DOTALL
+    r"the eligible tokens MUST be exactly\s+([^\n]+?)\.?(?:\n|$)"
 )
 
 
@@ -109,7 +114,8 @@ def load_vocabulary(spec_text: str) -> tuple[str, ...]:
     tokens = re.findall(r"`([^`]+)`", raw)
     if not tokens:
         tokens = [part.strip() for part in raw.split(",") if part.strip()]
-    return tuple(dict.fromkeys(tokens))
+    cleaned = (token.strip().rstrip(".,;") for token in tokens)
+    return tuple(dict.fromkeys(token for token in cleaned if token))
 
 
 def vocabulary_patterns(vocabulary: Sequence[str]) -> list[tuple[str, re.Pattern[str]]]:
