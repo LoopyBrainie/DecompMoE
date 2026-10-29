@@ -30,7 +30,7 @@
 - [x] 4.1 `uv run pytest tests/` 全绿；验证：无失败、无 error —— 已完成：763 passed, 1 skipped
 - [x] 4.2 `uv run python scripts/run_gates.py` 退出码 0（退出码 2 = 不可判定，不得读作通过）；验证：输出 `GATE OK` —— 已完成：`GATE OK: all gates passed on a stable worktree`
 - [x] 4.3 显式路径提交（`git add <path>`，不用 `git add -A`）；验证：`git show --stat` 的清单只含本 change 目录、`scripts/decompmoe/schedule.py`、两个测试文件与三份 live spec —— 已完成：提交 `c600bc2`
-- [ ] 4.4 归档：`uv run python scripts/run_gates.py anchor-ledger --write <file> --change <name>` → 归档 → `--verify` 比对（**必须** 75 个 anchor 全在位：本 change 不新增 Requirement，anchor 集合应与归档前逐键相等；基线：门禁 `anchor coverage` 输出的 75）→ 复跑全仓门禁
+- [x] 4.4 归档：`uv run python scripts/run_gates.py anchor-ledger --write <file> --change <name>` → 归档 → `--verify` 比对（**必须** 75 个 anchor 全在位：本 change 不新增 Requirement，anchor 集合应与归档前逐键相等；基线：门禁 `anchor coverage` 输出的 75）→ 复跑全仓门禁 —— 已完成：归档落地 5 处 Requirement 更正；归档吞掉 5 个 anchor（req-6 / req-27 / req-7 / req-21 / req-gov-2，源于 delta 抽取时裁掉了替换区间首尾的 anchor 行），已按 `req-gov-10` 从 HEAD 字节**手术式补回**（未重跑 archive）；账本复验 `OK (75 anchor(s) intact)`，归档后门禁 `GATE OK`
 
 ## Workflow follow-up
 
