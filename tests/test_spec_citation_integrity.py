@@ -24,8 +24,6 @@ from pathlib import Path
 import mpmath as mp
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_CHANGE = "2026-10-23-fix-req-citation-integrity-and-stale-spec-quotations"
-_CHANGE_ROOT = _REPO_ROOT / "openspec" / "changes" / _CHANGE
 _LIVE_ROOT = _REPO_ROOT / "openspec" / "specs"
 _BETA_PY = _REPO_ROOT / "src" / "decompmoe" / "beta.py"
 
@@ -33,11 +31,19 @@ _BETA_PY = _REPO_ROOT / "src" / "decompmoe" / "beta.py"
 _ANCHOR = re.compile(r'^<a id="[^"]+"></a>$')
 
 SKELETON_REQ10 = "### Requirement: Standard SwiGLU Expert With No Shared Branch"
-SKELETON_REQ20 = (
-    "### Requirement: Beta Parameterization Operational Domain — "
-    "D1 Module-Level Constants"
-)
 WAYFINDER_REQ11 = "### Requirement: 4070 MVP Hyperparameter Set"
+SKELETON_REQ6 = (
+    "### Requirement: Voronoi Self-Consistency Threshold"
+)
+SKELETON_REQ20 = (
+    "### Requirement: Beta Parameterization Operational Domain — D1 Module-Level Constants"
+)
+WAYFINDER_REQ5 = (
+    "### Requirement: Spherical Normalized C Extraction"
+)
+WAYFINDER_REQ24 = (
+    "### Requirement: Beta Parameterization Space vs Operational Domain"
+)
 GOVERNANCE_REQ1 = (
     "### Requirement: Test Guard Precision for Closed-Form Numerical Claims"
 )
@@ -66,27 +72,43 @@ def _cut(text: str, heading: str) -> str:
 
 def _effective_requirement(capability: str, heading: str) -> str:
     """The Requirement text in force: a pending delta supersedes the live spec."""
-    delta = _delta_path(capability)
+    delta = _delta_for(capability, heading)
+    if delta is not None:
+        return _cut(delta.read_text(encoding="utf-8"), heading)
     live = _LIVE_ROOT / capability / "spec.md"
-    source = delta if delta is not None else live
-    return _cut(source.read_text(encoding="utf-8"), heading)
+    return _cut(live.read_text(encoding="utf-8"), heading)
 
 
-def _delta_path(capability: str) -> Path | None:
-    """This change's delta for one capability, open or already archived.
+def _delta_paths(capability: str) -> list[Path]:
+    """Every delta that mentions this capability, newest first.
 
-    The change directory moves to `openspec/changes/archive/**` at archive
-    time, so the delta is looked up in both places: the identity check below
-    must keep working after the archive, where it becomes the assertion that
-    the sync applied the delta exactly.
+    The candidates are ordered CHRONOLOGICALLY, not by open/archived state:
+    a Requirement is governed by the NEWEST delta that carries it. Ordering
+    by state would let a STALE pending change shadow the live text: an open
+    change from an earlier session whose delta was superseded by later
+    changes must not win over the text that actually ships. A genuinely
+    pending change still wins, because it is the newest one that touches
+    the Requirement.
     """
-    for root in (
-        _CHANGE_ROOT,
-        _REPO_ROOT / "openspec" / "changes" / "archive" / _CHANGE,
-    ):
-        candidate = root / "specs" / capability / "spec.md"
-        if candidate.exists():
-            return candidate
+    changes = _REPO_ROOT / "openspec" / "changes"
+    roots = [
+        path for path in changes.iterdir()
+        if path.is_dir() and path.name != "archive"
+    ] + [
+        path for path in (changes / "archive").iterdir() if path.is_dir()
+    ]
+    candidates = [
+        root / "specs" / capability / "spec.md"
+        for root in sorted(roots, key=lambda path: path.name, reverse=True)
+    ]
+    return [path for path in candidates if path.exists()]
+
+
+def _delta_for(capability: str, heading: str) -> Path | None:
+    """The newest delta that carries this Requirement, if any."""
+    for path in _delta_paths(capability):
+        if heading in path.read_text(encoding="utf-8").split("\n"):
+            return path
     return None
 
 
@@ -127,14 +149,18 @@ def test_delta_and_live_spec_carry_the_same_text() -> None:
     the sync applied the delta exactly.
     """
     checked = 0
-    for capability, heading in (
+    tracked = (
         ("decompmoe-skeleton", SKELETON_REQ10),
+        ("decompmoe-skeleton", SKELETON_REQ6),
         ("decompmoe-skeleton", SKELETON_REQ20),
         ("wayfinder", WAYFINDER_REQ11),
+        ("wayfinder", WAYFINDER_REQ5),
+        ("wayfinder", WAYFINDER_REQ24),
         ("governance", GOVERNANCE_REQ1),
         ("governance", "### Requirement: Cross-Reference Anchor Contract"),
-    ):
-        delta = _delta_path(capability)
+    )
+    for capability, heading in tracked:
+        delta = _delta_for(capability, heading)
         if delta is None:
             continue
         live = _cut(
@@ -148,9 +174,9 @@ def test_delta_and_live_spec_carry_the_same_text() -> None:
             "what the guards read while the change is open"
         )
         checked += 1
-    assert checked == 5, (
-        f"only {checked} of the 5 modified Requirements were compared — the "
-        "delta lookup found nothing to compare"
+    assert checked == len(tracked), (
+        f"only {checked} of the {len(tracked)} tracked Requirements were "
+        "compared — the delta lookup found nothing to compare"
     )
 
 
