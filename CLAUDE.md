@@ -140,3 +140,32 @@ x ─► Attention(K,V) ─► extract_C(K,V) ─► C_t ∈ S^{d_c−1}
 3. `Σ_{i∈I_k} p_i ≡ 1`，非 Top-k 梯度严格 0
 4. `C_t` 禁入 KV Cache（Decode 走 SRAM/Registers，0 bytes HBM）
 5. 前向公式严格 `x_out = x + Σ p_i·Expert_i(x)`（数值 stub 测试守护，见 Req "Forward Formula Numerical Verification"）
+
+## 10. opsx 修复 loop 与双工作区
+
+本仓库存在两个工作区，职责严格分离：
+
+| 工作区 | 路径 | 职责 |
+|---|---|---|
+| 主工作区 | `~/myProject/DecompMoE` | audit 战场：产出 `.audit/<audit>/`（清单 + 台账）；`dev` 在此检出 |
+| loop worktree | `~/myProject/worktree/DecompMoE/loop` | sdd 修复战场：每轮认领一个桶，走 opsx 全流程后合并回 `dev` |
+
+**loop 做什么**：每轮从 `.audit/<audit>/lists/opsx-changes.md` 认领**一个**未认领的桶（`A-*` / `OPX-*`），
+按 `explore（定位与事实验证）→ propose → apply → 独立 review → 修复 findings → archive → 更新台账 → 合并回 dev`
+闭环。loop **不做 audit**，不碰 `lists/direct-fixes.md`（清单 B）。
+
+**认领判据**：闭合状态以**台账 §2 为权威**（清单正文的归档标记只作补充）；台账 §4 搁置清单
+（无证据）暂时跳过；`处置` 为 `NO_ACTION` / `DIRECT_FIX` / `AUDIT_LEDGER` / `USER_DECISION` 的条目不属该 loop。
+audit 顺序按审计时间从旧到新。
+
+**边界（硬约束）**：
+
+- loop 只能从**当前 `dev` 顶端**分叉，只合并回 `dev`（`--ff-only`）；不碰 `main` / `release`，不 push。
+- 主工作区**不得被直接修改**；唯一写入通道是 `git -C 主工作区 merge --ff-only <临时分支>`，
+  且合并前必须校验「主工作区脏路径 ∩ 本轮改动路径 = ∅」。
+- 主工作区的 untracked / ignored 文件（含 `.audit/`、`.pi/`、`.venv/`）必须原样存活：
+  禁止在主工作区执行 `git clean`（任何参数）/ `reset --hard` / `checkout -f` / `checkout .` / `restore .` / `stash`（含 `-u`）。
+- `.audit/` 与 `.pi/` 被 `.gitignore` 排除，故 loop worktree 内它们是**指向主工作区的符号链接**；
+  loop 在 `.audit/` 下**只能写 `LEDGER.md`**，且只追加、不改写既有行（`.audit/CLAUDE.md` §3.1/§6）。
+- loop worktree 内的 `loop.md` 与 `.pi/loop/` 是**不入 git** 的运行契约与状态；
+  台账进度看 `.audit/<audit>/LEDGER.md`（§5 认领记录 / §6 修复记录）。
