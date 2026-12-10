@@ -9,6 +9,7 @@ Project-level instructions for **DecompMoE**. Merges with the user's global `~/.
 - **Architecture**: Decoder-Only Llama + Post-FFN geometric routing
 - **Hardware MVP**: 4070 8 GB single-GPU
 - **Language**: 中文为主，数学符号用 LaTeX
+- **当前阶段**：形式化闭合前，本仓的主要工作是**审计 + 修复**，不是新增能力（详见 §7）
 - **OpenSpec capabilities**（peer 关系，无主从）：`wayfinder/` 主 spec（数学 + 算法约定）；`decompmoe-skeleton/` Python 形式化骨架（type stubs + 纯函数原语）；`governance/` CLAUDE.md 起源的 Requirements 专用（Source 反链 `CLAUDE.md`，其它反链 `wayfinder/tickets/`）
 
 ## 2. Truth Source Hierarchy
@@ -39,6 +40,7 @@ When sources disagree, consult in this order:
   - **数学约束协议（强制）**：见 §6 第 8 条
   - **测试文件约定**：命名 `test_<被测算子>_<具体属性>`；随机性 `torch.manual_seed(0)` 作首行；签名/AST 硬约束用 `inspect.signature(...)` + `ast.parse(...)`
 - **Post-archive 独立复核**：每次 `/opsx:archive` 后跑独立数值自洽性 + 双 spec 交叉校对，把 spec 声称的算式实际代入算一遍、与 spec 文本对账。grep 关键词命中不是充分条件
+- **审计轮次（audit loop）**：审计产物统一进 `.audit/<audit-name>/`（不进 git，`.gitignore:37`）。每个审计目录必须具备两个职责制品：`lists/`（清单——「走 OpenSpec change 流程」与「可直接修复」两份，按桶组织，条目只写定位与问题分析）与 `LEDGER.md`（台账——认领 / 修复记录 / 搁置，逐条附 git 证据指针）。**非审计任务只能编辑台账**：其它修复任务、复盘任务想动某条审计发现，只能在台账里认领、留修复记录与证据指针，**不得**改写清单正文或审计报告。完整规约见 `.audit/CLAUDE.md`
 - **GateGuard**：Edit / Write 前提供 Gate Facts（file 路径、调用方、API 影响、用户原话）
 - **解释器入口（强制）**：本仓命令一律经 `uv run` 执行，测试一律 `uv run pytest`——单文件 `uv run pytest tests/test_x.py`，单函数 `uv run pytest tests/test_x.py::test_y -k "..."`。裸 `python -m pytest` 落到系统解释器（无 pytest，必失败）。唯一例外是 `scripts/` 下可 0 环境执行的脚本：它们只依赖标准库，可直接 `python scripts/<name>.py`。**`run_gates.py` 不在此例外内**——它以 `sys.executable -m pytest` 转发 pytest，裸 `python` 启动会让门禁在一个与代码无关的地方报红（lint 全过仍 `GATE FAIL`），必须 `uv run python scripts/run_gates.py`（内层循环可加 `--skip-pytest`，但那不是完整门禁结果）
 
@@ -79,6 +81,26 @@ Phase boundaries (cumulative cutpoints): 1 K / 6 K / 26 K / 56 K / 100 K
 - ❌ 用 policy + code-first 论证 close 一个数学语义选择（如 `should_resurrect` 的 per-step vs avg-window 触发器）：必须给出数学 derivation（单调性蕴含链 + worked counterexample），由数值闭式测试守护
 
 ## 7. Out of Scope（OpenSpec 与 wayfinder 已锁）
+
+> **当前阶段：闭合前的主要工作是「审计 + 修复」，不是新增能力。**
+>
+> 本仓处在**形式化闭合**阶段——把已经写下的数学契约、实现的形式化一致性、tests 的原理级约束
+> 逐项审到位、把审出的缺陷修到位，**而不是**去扩 spec 的覆盖面、加新 Requirement 或铺新功能。
+>
+> **「闭合」的判据**（三条同时成立才算闭合）：
+>
+> 1. 三份 capability spec 的 Requirement 覆盖完整、数学契约自洽，且无 anchor 缺口（§6 第 8 条）；
+> 2. tests 对 spec 中每个含具体数值的算式都有**原理级**守护（§6 第 8 条的数值闭式协议），非功能冒烟断言；
+> 3. 门禁全绿（`uv run python scripts/run_gates.py` → exit 0）且无未归档的 change。
+>
+> **因此默认工作项来自审计，不来自新需求。** 审计的四个轴：spec 数学正确性 · spec ↔ src 语义一致性 ·
+> tests 原理级约束强度 · OpenSpec 制品 / 门禁 / 治理合规。审出的缺陷按**处置对象**分两条走：
+> spec / 制品 / 门禁 / 治理层 → `/opsx:propose` 全流程（§3）；src / tests 层 → surgical Edit（§6 第 8 条）。
+> 审计轮次的产物与台账纪律见 §3「审计轮次」与 `.audit/CLAUDE.md`。
+>
+> **闭合前不做**：新增 capability、扩 Requirement 覆盖面、铺本节清单之外的新实现范围——
+> 除非用户显式指示，否则一律视为越界。用户说「接下来做什么」时，默认答案是**继续审计并修复既有缺陷**，
+> 而不是开新战场。
 
 - 训练执行 / baseline 结果 / 实验数据
 - ArXiv 论文写作（实验 / ablation / 相关工作综述）
