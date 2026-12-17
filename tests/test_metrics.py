@@ -151,20 +151,25 @@ def test_mci_centered_covariance_upper_endpoint_unreachable() -> None:
     uses uncentered) to directly demonstrate the upper endpoint bound.
     """
     d_c = 16
-    T = torch.eye(d_c)
+    # float64 frame: the rank statement is exact arithmetic, and in the torch-default
+    # float32 frame the computed zero eigenvalue is round-off noise (9.313225746154785e-10,
+    # above a 1e-10 zero tolerance); in float64 it is 1.2576745200831851e-17.
+    T = torch.eye(d_c, dtype=torch.float64)
     # Compute μ and M_centered manually
     mu = T.mean(dim=0)
     centered = T - mu.unsqueeze(0)
     M_centered = (centered.T @ centered) / d_c  # (1/|T|) Σ (C_t − μ)(C_t − μ)ᵀ
     eigvals = torch.linalg.eigvalsh(M_centered)
     # Verify rank: at least one eigenvalue near 0, (d_c - 1) non-zero
-    nonzero_count = int((eigvals > 1e-10).sum().item())
+    zero_tol = 1e-10  # float64 frame: computed zero eigenvalue residual is 1.26e-17
+    nonzero_count = int((eigvals > zero_tol).sum().item())
     assert nonzero_count == d_c - 1, (
         f"rank(M_centered) should be d_c − 1 = {d_c - 1} at |T| = d_c, got {nonzero_count} "
         f"(centering subtracts 1 dof, so rank ≤ |T| − 1)"
     )
-    assert eigvals[0].item() < 1e-10, (
-        f"Expected near-zero smallest eigenvalue of M_centered, got {eigvals[0].item():.6e}"
+    assert eigvals[0].item() == pytest.approx(0.0, abs=zero_tol), (
+        f"actual={eigvals[0].item():.6e}, expected 0 within abs={zero_tol} "
+        f"(expected near-zero smallest eigenvalue of M_centered)"
     )
     # Compute MCI_centered manually: 1 / (d_c · Σ λ̃_j²) where λ̃_j = λ_j / Σ_r λ_r
     total = eigvals.sum()
