@@ -636,7 +636,7 @@ def test_cg_raises_type_error_on_non_tensor() -> None:
     import numpy as np
     for non_tensor in ([1.0] * 8, np.zeros(8), None):
         with pytest.raises(TypeError, match="CG requires a floating-point"):
-            metrics.CG(non_tensor)
+            metrics.CG(non_tensor)  # ty: ignore[invalid-argument-type]
 
 
 def test_cg_raises_type_error_on_additional_integer_dtypes() -> None:
