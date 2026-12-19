@@ -611,3 +611,22 @@ def test_total_and_active_closed_form_family(pt: _C5Point) -> None:
     expected_active = embedding + 4 * (pt.attn_params + 2 * expert + pt.p_router)
     assert total == expected_total, f"actual={total}; expected={expected_total}"
     assert active == expected_active, f"actual={active}; expected={expected_active}"
+def test_req11_param_closed_form_intermediate_terms() -> None:
+    """req-11 intermediate integer terms of the parameter closed form (AC-83).
+
+    `P_emb = 32_768_000`, `P_attn/layer = 4_194_304`, `P_expert = 6_291_456`,
+    `P_router/layer = 32_896` — each pinned as an independent literal.
+    """
+    cfg = config.MVPConfig()
+    assert cfg.vocab_size * cfg.d_model == 32_768_000, (
+        f"actual={cfg.vocab_size * cfg.d_model}"
+    )
+    assert config._attention_params_per_layer(cfg) == 4_194_304, (
+        f"actual={config._attention_params_per_layer(cfg)}"
+    )
+    assert 3 * cfg.d_model * cfg.d_ffn == 6_291_456, (
+        f"actual={3 * cfg.d_model * cfg.d_ffn}"
+    )
+    assert config._router_params_per_layer(cfg) == 32_896, (
+        f"actual={config._router_params_per_layer(cfg)}"
+    )

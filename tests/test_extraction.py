@@ -404,15 +404,24 @@ def test_extract_C_gradcheck() -> None:
 
 
 def test_no_surrogate_in_codebase() -> None:
-    """The extraction pipeline (extract_C) MUST NOT use Straight-Through Estimators."""
-    src_path = Path(extraction.__file__)
-    text = src_path.read_text(encoding="utf-8")
-    assert "StraightThroughEstimator" not in text, (
-        "extraction.py must not import or mention StraightThroughEstimator (Req 6: D-path)"
-    )
-    assert "straight_through" not in text.lower(), (
-        "extraction.py must not use straight-through estimators"
-    )
+    """The whole `src/decompmoe/` package MUST NOT use Straight-Through Estimators.
+
+    Spec: skeleton req-15 — "NO occurrence of StraightThroughEstimator or
+    straight_through in src/decompmoe/". The scope is the whole package; the
+    previous version only read `extraction.py` (AC-39), leaving the other 13
+    modules unscanned.
+    """
+    package_dir = Path(extraction.__file__).parent
+    sources = sorted(package_dir.rglob("*.py"))
+    assert sources, f"no .py sources found in {package_dir}"
+    for src_path in sources:
+        text = src_path.read_text(encoding="utf-8")
+        assert "StraightThroughEstimator" not in text, (
+            f"{src_path.name} must not import or mention StraightThroughEstimator (Req 6: D-path)"
+        )
+        assert "straight_through" not in text.lower(), (
+            f"{src_path.name} must not use straight-through estimators"
+        )
 
     # Scope: the rule "no .detach() between z and C" applies ONLY to the
     # 4-step pipeline body, not to the centroid lifecycle (Phase 0 is allowed

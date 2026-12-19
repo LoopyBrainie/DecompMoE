@@ -180,7 +180,16 @@ def gamma_reset_for_phase4(beta_p3: float = 16.0) -> float:
     `β_max = 32` is the algorithmic ceiling (per `decompmoe.beta.BETA_MAX`,
     not MVPConfig);
     at β_p3 = 16 this evaluates to ln(15/16) ≈ −0.0645385.
+
+    Domain: `1 < beta_p3 < BETA_MAX` (both log arguments must be strictly
+    positive); out-of-domain inputs raise `ValueError` (AC-77).
     """
+    if not (1.0 < beta_p3 < BETA_MAX):
+        raise ValueError(
+            f"gamma_reset_for_phase4: beta_p3={beta_p3} is outside the domain "
+            f"(1, {BETA_MAX}) required by "
+            f"ln(beta_p3 - 1) - ln(beta_max - beta_p3)"
+        )
     return math.log(beta_p3 - 1.0) - math.log(BETA_MAX - beta_p3)
 
 

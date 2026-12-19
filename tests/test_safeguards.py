@@ -1302,3 +1302,31 @@ def test_should_resurrect_per_step_is_strict_subset_of_avg_window_for_monotonic_
         f"must return empty set (f_i == threshold is NOT strictly < threshold); "
         f"if this fails, the strict less-than semantics regressed to <="
     )
+# ---------------------------------------------------------------------------
+# AC-37: `_dead_expert_threshold(N_e) == 1/(2·N_e)` across the N_e family.
+#
+# The two sample points N_e=16 / N_e=64 above cannot tell `1/(2·N_e)` apart
+# from the audit's MUT4 `1/(2·round(sqrt(N_e))**2)` (both coincide at 16 and
+# 64) nor from a lookup table (MUT3). The family below adds N_e=8 and N_e=32,
+# where MUT4 gives 0.055556 vs 0.0625 and 0.013889 vs 0.015625.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "N_e,expected",
+    [
+        (8, 0.0625),
+        (16, 0.03125),
+        (32, 0.015625),
+        (64, 0.0078125),
+    ],
+)
+def test_dead_expert_threshold_parameterized_N_e_family(
+    N_e: int, expected: float
+) -> None:
+    """`_dead_expert_threshold(N_e) == 1/(2·N_e)` at every family point."""
+    thr = safeguards._dead_expert_threshold(N_e)
+    assert thr == pytest.approx(1.0 / (2.0 * N_e), abs=1e-12), (
+        f"actual={thr}; expected 1/(2·{N_e}) = {1.0 / (2.0 * N_e)}"
+    )
+    assert thr == pytest.approx(expected, abs=1e-12), f"actual={thr}"

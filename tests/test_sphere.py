@@ -1137,7 +1137,7 @@ def test_voronoi_angle_reflected_cap_branch_n_e_2() -> None:
         seen.append((area, r))
         return r
 
-    sphere._cap_radius = _recording
+    sphere._cap_radius = _recording  # ty: ignore[invalid-assignment]
     try:
         theta = sphere.voronoi_angle(centroids)
     finally:
@@ -1888,3 +1888,16 @@ def test_extreme_value_aggregation_is_monotone_in_row_count() -> None:
             f"extreme-value aggregation must be non-decreasing in row count: "
             f"rows={k} gives {m:.6e} but rows={prev_k} gave {prev:.6e}"
         )
+def test_voronoi_mc_constants_are_pinned() -> None:
+    """skeleton req-6: the MC measurement layer's sample count and seed are fixed constants.
+
+    `1_000_000` samples and seed `20260929` are pinned by the spec so that the
+    measurement is deterministic; the tests must assert the constant *values*,
+    not just reference the symbol names (AC-40).
+    """
+    assert sphere.VORONOI_AREA_SAMPLES == 1_000_000, (
+        f"actual={sphere.VORONOI_AREA_SAMPLES}"
+    )
+    assert sphere.VORONOI_AREA_SEED == 20260929, (
+        f"actual={sphere.VORONOI_AREA_SEED}"
+    )

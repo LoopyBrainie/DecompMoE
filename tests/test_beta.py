@@ -167,6 +167,23 @@ def test_counterfactual_gamma_init_5sig_literal() -> None:
         f"actual={mpmath.nstr(gamma_full, 20)}"
     )
 
+    # AC-91: the three req-24 Scenario intermediates that justify asserting in
+    # γ-space rather than β-space.  Coordinates: wayfinder req-24 Scenario.
+    gamma_gap = abs(float(mpmath.mpf("-6.7835") - gamma_full))
+    assert gamma_gap == pytest.approx(4.5399795e-5, abs=5e-13), (
+        f"actual={gamma_gap}"
+    )
+    sigma_gamma = mpmath.mpf(1) / (1 + mpmath.exp(mpmath.mpf("6.7835")))
+    beta_at_literal = mpmath.mpf(1) + mpmath.mpf(31) * sigma_gamma
+    beta_residual = abs(float(beta_at_literal - beta0))
+    assert beta_residual == pytest.approx(1.5899599e-6, abs=5e-14), (
+        f"actual={beta_residual}"
+    )
+    slope = float(mpmath.mpf(31) * sigma_gamma * (1 - sigma_gamma))
+    assert slope == pytest.approx(0.0350220952386, abs=5e-14), (
+        f"actual={slope}"
+    )
+
 
 
 # ---------------------------------------------------------------------------

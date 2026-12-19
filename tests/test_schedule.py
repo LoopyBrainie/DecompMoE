@@ -92,9 +92,15 @@ def test_phase_step_frozen_names_phase_0_and_4_empty_set() -> None:
 
 def test_phase3_b_ramp() -> None:
     """Phase 3 ramp pins at canonical + boundary positions (closed-form abs=1e-9 per req-gov-1 §2)."""
-    assert schedule.phase_beta_max(phase=3, step=26_000) == pytest.approx(4.0, abs=1e-9)
-    assert schedule.phase_beta_max(phase=3, step=55_999) == pytest.approx(15.9996, abs=1e-9)
-    assert schedule.phase_beta_max(phase=3, step=41_000) == pytest.approx(10.0, abs=1e-9)
+    assert schedule.phase_beta_max(phase=3, step=26_000) == pytest.approx(4.0, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(phase=3, step=26_000)}"
+    )
+    assert schedule.phase_beta_max(phase=3, step=55_999) == pytest.approx(15.9996, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(phase=3, step=55_999)}"
+    )
+    assert schedule.phase_beta_max(phase=3, step=41_000) == pytest.approx(10.0, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(phase=3, step=41_000)}"
+    )
 
 
 def test_phase4_b_dynamic_box() -> None:
@@ -109,8 +115,8 @@ def test_phase4_b_dynamic_box() -> None:
     is to stop one file carrying two rules for equally-typed constants.
     """
     lo, hi = schedule.phase_beta_box(4)
-    assert lo == pytest.approx(1.0, abs=1e-12), f"actual lo={lo}"
-    assert hi == pytest.approx(32.0, abs=1e-12), f"actual hi={hi}"
+    assert lo == pytest.approx(1.0, abs=1e-12), f"actual={lo}; expected box lo=1.0"
+    assert hi == pytest.approx(32.0, abs=1e-12), f"actual={hi}; expected box hi"
 
 
 def test_adam_momentum_reset_on_phase4_entry() -> None:
@@ -163,8 +169,8 @@ def test_phase_beta_box_phase2_exact() -> None:
     marginally weaker than `==`; it is done to keep one rule per file.
     """
     lo, hi = schedule.phase_beta_box(2)
-    assert lo == pytest.approx(1.0, abs=1e-12), f"actual lo={lo}"
-    assert hi == pytest.approx(4.0, abs=1e-12), f"actual hi={hi}"
+    assert lo == pytest.approx(1.0, abs=1e-12), f"actual={lo}; expected box lo=1.0"
+    assert hi == pytest.approx(4.0, abs=1e-12), f"actual={hi}; expected box hi"
 
 
 def test_phase_beta_max_is_time_varying() -> None:
@@ -175,13 +181,23 @@ def test_phase_beta_max_is_time_varying() -> None:
     Phase 2 range [6_000, 26_000), Phase 3 range [26_000, 56_000).
     Exact-value pins within abs=1e-9.
     """
-    assert schedule.phase_beta_max(2, 6_000) == pytest.approx(1.0, abs=1e-9)
-    assert schedule.phase_beta_max(2, 16_000) == pytest.approx(2.5, abs=1e-9)
-    assert schedule.phase_beta_max(3, 26_000) == pytest.approx(4.0, abs=1e-9)
-    assert schedule.phase_beta_max(3, 41_000) == pytest.approx(10.0, abs=1e-9)
+    assert schedule.phase_beta_max(2, 6_000) == pytest.approx(1.0, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(2, 6_000)}"
+    )
+    assert schedule.phase_beta_max(2, 16_000) == pytest.approx(2.5, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(2, 16_000)}"
+    )
+    assert schedule.phase_beta_max(3, 26_000) == pytest.approx(4.0, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(3, 26_000)}"
+    )
+    assert schedule.phase_beta_max(3, 41_000) == pytest.approx(10.0, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(3, 41_000)}"
+    )
     # Boundary witness (Phase 2 last in-phase step, exclusive end) — symmetric
     # to the Phase-3 boundary witness in test_beta_effective_phase_4_continuity.
-    assert schedule.phase_beta_max(2, 25_999) == pytest.approx(3.99985, abs=1e-9)
+    assert schedule.phase_beta_max(2, 25_999) == pytest.approx(3.99985, abs=1e-9), (
+        f"actual={schedule.phase_beta_max(2, 25_999)}"
+    )
 
 
 def test_gamma_reset_for_phase4_boundary_continuity() -> None:
@@ -194,7 +210,9 @@ def test_gamma_reset_for_phase4_boundary_continuity() -> None:
     # `abs=5e-6` is the half-unit of the spec's 5-decimal display literal
     # `−0.06454` (skeleton req-20 / wayfinder req-26); the previous `abs=1e-4`
     # was 20x that half-unit and admitted a reset wrong by up to 1e-4.
-    assert g_reset == pytest.approx(math.log(15.0 / 16.0), abs=5e-6)
+    assert g_reset == pytest.approx(math.log(15.0 / 16.0), abs=5e-6), (
+        f"actual={g_reset}"
+    )
     # Spec req-26 ("Operational Domain γ' Reset Closed-Form Worked Example")
     # literal pin: `gamma_reset_for_phase4(16.0) ≈ -0.06454`, stated at 5-decimal
     # display precision. The assertion above re-derives the formula
@@ -223,8 +241,9 @@ def test_beta_effective_phase_4_continuity() -> None:
     4 + 12·(55_999−26_000)/(56_000−26_000) ≈ 15.9996.
     """
     g_reset = schedule.gamma_reset_for_phase4(beta_p3=16.0)
-    assert schedule.beta_effective(g_reset, 4, 56_000).item() == pytest.approx(
-        16.0, abs=1e-6
+    beta_eff_at_entry = schedule.beta_effective(g_reset, 4, 56_000).item()
+    assert beta_eff_at_entry == pytest.approx(16.0, abs=1e-6), (
+        f"actual={beta_eff_at_entry}; β^eff at phase-4 entry must equal 16.0"
     )
     # Limit-continuity witness (exclusive end ⇒ last in-phase step).
     # Pinned by exact rounding at its own 4-decimal display precision: the
@@ -263,7 +282,7 @@ def test_beta_effective_phase_1_fixed_one() -> None:
     for gamma, step in [(0.0, 1_000), (-3.5, 3_000), (5.0, 5_999), (100.0, 100)]:
         v = schedule.beta_effective(gamma, phase=1, step=step).item()
         assert v == pytest.approx(1.0, abs=1e-9), (
-            f"phase=1, γ={gamma}, step={step}: β^eff={v}, spec requires exactly 1.0"
+            f"actual={v}; phase=1, γ={gamma}, step={step}, spec requires exactly 1.0"
         )
 
 
@@ -276,12 +295,12 @@ def test_beta_effective_phase_2_3_use_inverse_temperature() -> None:
     v = float(schedule.beta_effective(-5.0, phase=2, step=16_000).item())
     # β^param(-5)=0.1+31.9·σ(-5)≈0.314 → Clamp(0.314, 1.0, 4.0) = 1.0
     assert v == pytest.approx(1.0, abs=1e-6), (
-        f"phase=2, γ=-5: β^eff={v}, spec Clamp(β^param(-5), 1.0, 4.0) = 1.0"
+        f"actual={v}; phase=2, γ=-5 spec Clamp(β^param(-5), 1.0, 4.0) = 1.0"
     )
     v3 = float(schedule.beta_effective(-5.0, phase=3, step=41_000).item())
     # phase 3 cap at step 41_000 = 4 + 12·(41_000-26_000)/30_000 ≈ 10.0
     # lower-clamp still 1.0
-    assert v3 == pytest.approx(1.0, abs=1e-6)
+    assert v3 == pytest.approx(1.0, abs=1e-6), f"actual={v3}; phase 3 lower-clamp must be 1.0"
 
 
 def test_beta_effective_phase_2_3_cap_binding() -> None:
@@ -294,7 +313,7 @@ def test_beta_effective_phase_2_3_cap_binding() -> None:
     v = float(schedule.beta_effective(0.0, phase=3, step=41_000).item())
     cap = schedule.phase_beta_max(3, 41_000)
     assert v == pytest.approx(float(cap), abs=1e-6), (
-        f"γ=0 phase=3 step=41k: β^eff={v}, expected cap={cap}"
+        f"actual={v}; γ=0 phase=3 step=41k expected cap={cap}"
     )
 
 
@@ -511,7 +530,7 @@ def test_beta_effective_returns_leaf_tensor_in_every_phase() -> None:
     # is the other edge — a constant, so a graph could not survive it either.
     for phase, step in ((1, 3_000), (2, 6_000), (3, 26_000), (4, 56_000)):
         grad_tensor = _t.tensor(0.0, requires_grad=True)
-        out = schedule.beta_effective(grad_tensor, phase=phase, step=step)  # type: ignore[arg-type]
+        out = schedule.beta_effective(grad_tensor, phase=phase, step=step)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
         assert out.grad_fn is None, (
             f"actual grad_fn={out.grad_fn!r} (phase={phase}, step={step}); "
             "passing a Tensor MUST NOT open a gradient path"
@@ -583,4 +602,29 @@ def test_gamma_gradient_exists_only_from_phase_4() -> None:
     assert g4.grad == pytest.approx(240 / 31, abs=1e-6), (
         f"actual={g4.grad}; ∂β^eff/∂γ' at γ'=ln(15/16) is 31·σ'(γ') = 240/31, "
         f"which must be distinguishable from the γ'=0 bound 7.75 and from 0.9077"
+    )
+
+
+@pytest.mark.parametrize(
+    "beta_p3", [0.5, 1.0, 32.0, 33.0, float("nan"), float("inf"), float("-inf")]
+)
+def test_gamma_reset_for_phase4_domain_guard(beta_p3: float) -> None:
+    """AC-77: `gamma_reset_for_phase4` rejects beta_p3 outside the domain (1, 32).
+
+    The closed form `ln(beta_p3 − 1) − ln(BETA_MAX − beta_p3)` requires both
+    log arguments strictly positive, i.e. `1 < beta_p3 < 32`. Out-of-domain
+    inputs (including NaN and ±inf) must raise a descriptive `ValueError`
+    instead of a bare `math domain error`.
+    """
+    with pytest.raises(ValueError, match="gamma_reset_for_phase4"):
+        schedule.gamma_reset_for_phase4(beta_p3)
+
+
+@pytest.mark.parametrize("beta_p3", [2.0, 8.0, 16.0, 31.0])
+def test_gamma_reset_for_phase4_in_domain_closed_form(beta_p3: float) -> None:
+    """In-domain closed form `ln((beta_p3 − 1)/(32 − beta_p3))` at non-16 points (REV-A1-03)."""
+    actual = schedule.gamma_reset_for_phase4(beta_p3)
+    expected = math.log((beta_p3 - 1.0) / (32.0 - beta_p3))
+    assert actual == pytest.approx(expected, abs=1e-12), (
+        f"actual={actual}; expected={expected}"
     )
