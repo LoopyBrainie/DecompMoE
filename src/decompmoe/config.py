@@ -65,8 +65,18 @@ class MVPConfig:
 
 
 def _attention_params_per_layer(cfg: MVPConfig) -> int:
-    """Q/K/V/O projections per layer (dense d_model × d_model)."""
-    return 4 * cfg.d_model * cfg.d_model
+    """Q/K/V/O projections per layer (dense d_model × d_model).
+
+    General GQA form per `wayfinder Req 11 4070 MVP Hyperparameter Set (#req-11)`
+    assumption 2: Q and O are `d_model × d_model` each, K and V are
+    `d_model × (H_kv · d_k)` each, i.e.
+    `2 · d_model² + 2 · d_model · (H_kv · d_k)`. At MVP the assumption
+    `H_kv · d_k = d_model` holds (`8 · 128 = 1024`), so this reduces to
+    `4 · d_model²` per layer exactly; true GQA (`H_kv · d_k < d_model`) MUST
+    use the general form.
+    """
+    d_kv = cfg.H_kv * cfg.d_k
+    return 2 * cfg.d_model * cfg.d_model + 2 * cfg.d_model * d_kv
 
 
 def _expert_params(cfg: MVPConfig) -> int:

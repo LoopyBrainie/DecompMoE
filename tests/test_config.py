@@ -73,9 +73,9 @@ def test_mvp_is_frozen() -> None:
     """Mutating any field of MVPConfig must raise FrozenInstanceError."""
     cfg = config.MVPConfig()
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.d_model = 2048  # type: ignore[misc]
+        cfg.d_model = 2048  # type: ignore[misc]  # ty: ignore[invalid-assignment]
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.N_e = 32  # type: ignore[misc]
+        cfg.N_e = 32  # type: ignore[misc]  # ty: ignore[invalid-assignment]
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +268,7 @@ def test_geomee_not_used_as_code_identifier() -> None:
             elif isinstance(node, ast.Attribute) and node.attr.startswith("GeoMoE"):
                 ident, kind = node.attr, "Attribute"
             if ident is not None:
-                violations.append((str(py_path.relative_to(pkg_root.parent)), node.lineno, f"{kind}={ident}"))
+                violations.append((str(py_path.relative_to(pkg_root.parent)), node.lineno, f"{kind}={ident}"))  # ty: ignore[missing-attribute]
 
     assert not violations, (
         "GeoMoE must not appear as a Python identifier outside `__init__.py`. "
@@ -396,3 +396,218 @@ def test_routing_residency_drift_guard() -> None:
         f"actual=({cfg.H_kv}, {cfg.d_k}, {cfg.d_c}); the Req 18 residency "
         f"closed forms 65_792 B and 4_096 B are only valid at (8, 128, 16)"
     )
+
+
+# ---------------------------------------------------------------------------
+# C-5: parameterized configuration-family verification of the d_c / H_kv / d_k
+# scaling laws (review 2026-10-03 §C-5, `reviews` A-2 桶).
+#
+# Every closed form above is verified at the single `MVPConfig()` point only,
+# so a formula that merely coincides with the closed form at MVP — or a
+# hard-coded constant — would stay green. The family below varies each of the
+# three variables independently around MVP and re-checks the closed forms
+# against INDEPENDENT LITERALS (hand-computed from the spec closed forms, not
+# recomputed from the implementation) at every point
+# (`wayfinder Req 18 Hardware And Kernel Friendliness (#req-18)`,
+# `Req 19 Six Baseline Set On 4070 MVP (#req-19)`).
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass(frozen=True)
+class _C5Point:
+    """One (d_c, H_kv, d_k) configuration with its hand-computed spec literals.
+
+    `attn_params` is the general GQA attention form
+    `2·d_model² + 2·d_model·(H_kv·d_k)` (req-11 assumption 2), which equals
+    `4·d_model²` when `H_kv·d_k = d_model`.
+    """
+
+    d_c: int
+    H_kv: int
+    d_k: int
+    p_router: int  # H_kv·(2·d_k·d_c + d_c) — req-11 / req-18 W_proj params
+    w_proj_bf16: int  # 2 B/param × P_router — req-18 BF16 bytes
+    workspace: int  # H_kv·d_k·4 B (fp32) — req-18 per-head K/V workspace
+    four_tensors: int  # 3·(H_kv·d_c·4) + d_c·4 — req-18 z/ẑ/z̄/C bytes
+    flops_routing: int  # 4·d_c·H_kv·d_k + 2·N_e·d_c — req-19 FLOPs_Routing^(l)
+    attn_params: int  # 2·d_model² + 2·d_model·(H_kv·d_k) — req-11 attention/layer
+
+
+_C5_FAMILY = (
+    pytest.param(
+        _C5Point(16, 8, 128, 32_896, 65_792, 4_096, 1_600, 66_048, 4_194_304), id="MVP"
+    ),
+    pytest.param(
+        _C5Point(8, 8, 128, 16_448, 32_896, 4_096, 800, 33_024, 4_194_304),
+        id="d_c-halved",
+    ),
+    pytest.param(
+        _C5Point(32, 8, 128, 65_792, 131_584, 4_096, 3_200, 132_096, 4_194_304),
+        id="d_c-doubled",
+    ),
+    pytest.param(
+        _C5Point(16, 4, 128, 16_448, 32_896, 2_048, 832, 33_280, 3_145_728),
+        id="H_kv-halved",
+    ),
+    pytest.param(
+        _C5Point(16, 16, 128, 65_792, 131_584, 8_192, 3_136, 131_584, 6_291_456),
+        id="H_kv-doubled",
+    ),
+    pytest.param(
+        _C5Point(16, 8, 64, 16_512, 33_024, 2_048, 1_600, 33_280, 3_145_728),
+        id="d_k-halved",
+    ),
+    pytest.param(
+        _C5Point(16, 8, 256, 65_664, 131_328, 8_192, 1_600, 131_584, 6_291_456),
+        id="d_k-doubled",
+    ),
+)
+
+
+@pytest.mark.parametrize("pt", _C5_FAMILY)
+def test_router_params_scaling_law_family(pt: _C5Point) -> None:
+    """`P_router/layer = H_kv·(2·d_k·d_c + d_c)` == independent literal at every family point.
+
+    Family counterpart of `test_total_param_estimate`, which pins only the MVP
+    point `32_896`.
+    """
+    cfg = config.MVPConfig(d_c=pt.d_c, H_kv=pt.H_kv, d_k=pt.d_k)
+    actual = config._router_params_per_layer(cfg)
+    assert actual == pt.p_router, f"actual={actual}; expected={pt.p_router}"
+
+
+def test_router_params_scaling_laws() -> None:
+    """`P_router` scaling laws from the literal family table.
+
+    - `d_c` doubled → `P_router` doubled (each term carries `d_c` linearly):
+      `32_896` → `65_792`;
+    - `H_kv` doubled → `P_router` doubled (outer factor): `32_896` → `65_792`;
+    - `d_k` doubled → grows by exactly `2·H_kv·d_c·d_k = 32_768`:
+      `32_896` → `65_664`.
+    """
+    base = config.MVPConfig()
+    base_router = config._router_params_per_layer(base)
+    assert base_router == 32_896, f"actual={base_router}"
+
+    d_c_doubled = dataclasses.replace(base, d_c=2 * base.d_c)
+    assert config._router_params_per_layer(d_c_doubled) == 65_792, (
+        f"actual={config._router_params_per_layer(d_c_doubled)}; expected=65_792"
+    )
+
+    h_kv_doubled = dataclasses.replace(base, H_kv=2 * base.H_kv)
+    assert config._router_params_per_layer(h_kv_doubled) == 65_792, (
+        f"actual={config._router_params_per_layer(h_kv_doubled)}; expected=65_792"
+    )
+
+    d_k_doubled = dataclasses.replace(base, d_k=2 * base.d_k)
+    assert config._router_params_per_layer(d_k_doubled) - base_router == 32_768, (
+        f"actual={config._router_params_per_layer(d_k_doubled) - base_router}; "
+        f"expected=32_768"
+    )
+
+
+@pytest.mark.parametrize("pt", _C5_FAMILY)
+def test_residency_closed_forms_scaling_law_family(pt: _C5Point) -> None:
+    """Req 18 residency closed forms == independent literals at every family point.
+
+    `W_proj = H_kv·(2·d_k·d_c) + H_kv·d_c` params → BF16 `2 B/param`;
+    per-head K/V workspace `H_kv·d_k·4 B` (fp32);
+    four listed tensors `3·(H_kv·d_c·4) + d_c·4`.
+    """
+    cfg = config.MVPConfig(d_c=pt.d_c, H_kv=pt.H_kv, d_k=pt.d_k)
+    w_proj_params = config._router_params_per_layer(cfg)
+    assert w_proj_params == pt.p_router, (
+        f"actual={w_proj_params}; expected={pt.p_router}"
+    )
+    assert 2 * w_proj_params == pt.w_proj_bf16, (
+        f"actual={2 * w_proj_params}; expected={pt.w_proj_bf16}"
+    )
+    workspace_bytes = 4 * cfg.H_kv * cfg.d_k
+    assert workspace_bytes == pt.workspace, (
+        f"actual={workspace_bytes}; expected={pt.workspace}"
+    )
+    four_tensor_bytes = 3 * (cfg.H_kv * cfg.d_c * 4) + cfg.d_c * 4
+    assert four_tensor_bytes == pt.four_tensors, (
+        f"actual={four_tensor_bytes}; expected={pt.four_tensors}"
+    )
+
+
+@pytest.mark.parametrize("pt", _C5_FAMILY)
+def test_routing_flops_closed_form_family(pt: _C5Point) -> None:
+    """Req 19 `FLOPs_Routing^(l) = 4·d_c·H_kv·d_k + 2·N_e·d_c` == independent literal."""
+    cfg = config.MVPConfig(d_c=pt.d_c, H_kv=pt.H_kv, d_k=pt.d_k)
+    flops_routing = 4 * cfg.d_c * cfg.H_kv * cfg.d_k + 2 * cfg.N_e * cfg.d_c
+    assert flops_routing == pt.flops_routing, (
+        f"actual={flops_routing}; expected={pt.flops_routing}"
+    )
+
+
+def test_routing_flops_scaling_laws() -> None:
+    """`FLOPs_Routing` scaling laws from the literal family table.
+
+    `d_c` doubled → `FLOPs_Routing` doubled (`66_048` → `132_096`); `H_kv` or
+    `d_k` doubled → only the projection term `4·d_c·H_kv·d_k = 65_536` moves
+    (`66_048` → `131_584`).
+    """
+    base = config.MVPConfig()
+    base_flops = 4 * base.d_c * base.H_kv * base.d_k + 2 * base.N_e * base.d_c
+    assert base_flops == 66_048, f"actual={base_flops}"
+
+    d_c_doubled = dataclasses.replace(base, d_c=2 * base.d_c)
+    assert (
+        4 * d_c_doubled.d_c * d_c_doubled.H_kv * d_c_doubled.d_k
+        + 2 * d_c_doubled.N_e * d_c_doubled.d_c
+        == 132_096
+    )
+
+    projection_term = 4 * base.d_c * base.H_kv * base.d_k
+    assert projection_term == 65_536, f"actual={projection_term}"
+    h_kv_doubled = dataclasses.replace(base, H_kv=2 * base.H_kv)
+    assert (
+        4 * h_kv_doubled.d_c * h_kv_doubled.H_kv * h_kv_doubled.d_k
+        + 2 * h_kv_doubled.N_e * h_kv_doubled.d_c
+        - base_flops
+        == projection_term
+    )
+    d_k_doubled = dataclasses.replace(base, d_k=2 * base.d_k)
+    assert (
+        4 * d_k_doubled.d_c * d_k_doubled.H_kv * d_k_doubled.d_k
+        + 2 * d_k_doubled.N_e * d_k_doubled.d_c
+        - base_flops
+        == projection_term
+    )
+
+
+@pytest.mark.parametrize("pt", _C5_FAMILY)
+def test_active_core_flops_is_invariant_to_routing_dims(pt: _C5Point) -> None:
+    """Active-core FLOPs (Req 19) exclude the routing dims — `d_c`/`H_kv`/`d_k` must not move them."""
+    cfg = config.MVPConfig(d_c=pt.d_c, H_kv=pt.H_kv, d_k=pt.d_k)
+    for arch in ("MOE", "DENSE"):
+        assert config.flops_per_token(cfg, arch) == 134_217_728, (
+            f"arch={arch}, actual={config.flops_per_token(cfg, arch)}"
+        )
+
+
+@pytest.mark.parametrize("pt", _C5_FAMILY)
+def test_attention_params_scaling_law_family(pt: _C5Point) -> None:
+    """Req 11 assumption 2: `P_attn/layer = 2·d_model² + 2·d_model·(H_kv·d_k)` == literal.
+
+    At `H_kv·d_k = d_model` (MVP) this reduces to `4·d_model² = 4_194_304`;
+    the true-GQA family points (`H_kv·d_k = 512`) use `3_145_728`.
+    """
+    cfg = config.MVPConfig(d_c=pt.d_c, H_kv=pt.H_kv, d_k=pt.d_k)
+    actual = config._attention_params_per_layer(cfg)
+    assert actual == pt.attn_params, f"actual={actual}; expected={pt.attn_params}"
+
+
+@pytest.mark.parametrize("pt", _C5_FAMILY)
+def test_total_and_active_closed_form_family(pt: _C5Point) -> None:
+    """`compute_total_and_active` closed forms across the whole family."""
+    cfg = config.MVPConfig(d_c=pt.d_c, H_kv=pt.H_kv, d_k=pt.d_k)
+    embedding = 32_768_000
+    expert = 6_291_456
+    total, active = config.compute_total_and_active(cfg)
+    expected_total = embedding + 4 * (pt.attn_params + 16 * expert + pt.p_router)
+    expected_active = embedding + 4 * (pt.attn_params + 2 * expert + pt.p_router)
+    assert total == expected_total, f"actual={total}; expected={expected_total}"
+    assert active == expected_active, f"actual={active}; expected={expected_active}"
