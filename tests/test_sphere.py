@@ -1901,3 +1901,29 @@ def test_voronoi_mc_constants_are_pinned() -> None:
     assert sphere.VORONOI_AREA_SEED == 20260929, (
         f"actual={sphere.VORONOI_AREA_SEED}"
     )
+
+
+def test_voronoi_self_consistency_threshold_beta_star() -> None:
+    """wayfinder req-11: `θ_Voronoi > θ_{1/e}(β)` holds iff `β > β* = 1/(1 − cos θ_Voronoi)`.
+
+    At `(N_e=16, d_c=16)` the threshold is `β* ≈ 1.6310` (4-decimal display
+    guard); the inequality holds at `β = 16` and is FALSE at the scheduled
+    Phase-1 fixed `β = 1.0` (margin `−22.7607°`, 4-dp display guard).
+    """
+    theta_voronoi = sphere.canonical_voronoi_angle(16, 16)
+    beta_star = 1.0 / (1.0 - math.cos(theta_voronoi))
+    assert round(beta_star, 4) == 1.6310, f"actual={beta_star}"
+
+    # iff boundary identity (pure algebra, not coupled to the impl bit pattern):
+    # arccos(1 − 1/β*) == θ_Voronoi by construction of β*.
+    theta_at_beta_star = math.acos(1.0 - 1.0 / beta_star)
+    assert theta_at_beta_star == pytest.approx(theta_voronoi, abs=1e-12), (
+        f"actual={theta_at_beta_star}"
+    )
+
+    theta_1_over_e_beta16 = math.acos(1.0 - 1.0 / 16.0)
+    assert theta_voronoi > theta_1_over_e_beta16, f"actual={theta_voronoi}"
+    theta_1_over_e_beta1 = math.acos(1.0 - 1.0 / 1.0)  # = π/2 = 90°
+    assert not (theta_voronoi > theta_1_over_e_beta1), f"actual={theta_voronoi}"
+    margin_deg = math.degrees(theta_voronoi - theta_1_over_e_beta1)
+    assert round(margin_deg, 4) == -22.7607, f"actual={margin_deg}"
