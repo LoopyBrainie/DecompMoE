@@ -41,6 +41,9 @@ SKELETON_REQ20 = (
 WAYFINDER_REQ5 = (
     "### Requirement: Spherical Normalized C Extraction"
 )
+WAYFINDER_REQ7 = (
+    "### Requirement: Isotropic Squared-Chord Distance And Bounded Beta"
+)
 WAYFINDER_REQ24 = (
     "### Requirement: Beta Parameterization Space vs Operational Domain"
 )
@@ -154,6 +157,7 @@ def test_delta_and_live_spec_carry_the_same_text() -> None:
         ("decompmoe-skeleton", SKELETON_REQ6),
         ("decompmoe-skeleton", SKELETON_REQ20),
         ("wayfinder", WAYFINDER_REQ11),
+        ("wayfinder", WAYFINDER_REQ7),
         ("wayfinder", WAYFINDER_REQ5),
         ("wayfinder", WAYFINDER_REQ24),
         ("governance", GOVERNANCE_REQ1),
@@ -465,7 +469,7 @@ def test_residual_provenance_figures_are_reproduced_on_the_spot() -> None:
         literal = mp.mpf(claim["literal"])
         root = mp.mpf(claim["root"])
         residual = mp.mpf(claim["residual"])
-        rounded = _parse_signed(claim["rounded_offset"])
+        rounded = _parse_signed(claim["rounded_offset"])  # ty: ignore[invalid-argument-type]
 
         direct = abs(_cap_area(literal) - mp.mpf(1) / n)
         direct_rel = abs(direct - residual) / residual
@@ -515,7 +519,7 @@ def test_residual_provenance_figures_are_reproduced_on_the_spot() -> None:
             claim["gp"],
             claim["rounded_offset"],
         ):
-            assert figure in text, (
+            assert figure in text, (  # ty: ignore[unsupported-operator]
                 f"N_e={n}: the obligation does not quote {figure}"
             )
 
@@ -534,7 +538,7 @@ def test_residual_provenance_figures_are_not_inverted() -> None:
         literal = mp.mpf(claim["literal"])
         root = mp.mpf(claim["root"])
         residual = mp.mpf(claim["residual"])
-        rounded = _parse_signed(claim["rounded_offset"])
+        rounded = _parse_signed(claim["rounded_offset"])  # ty: ignore[invalid-argument-type]
         gp = mp.diff(_cap_area, root)
 
         linear_rel = abs(abs((literal - root) * gp) - residual) / residual
@@ -544,3 +548,77 @@ def test_residual_provenance_figures_are_not_inverted() -> None:
             f"better than the rounded one ({_sci(linear_rel, 3)} vs "
             f"{_sci(rounded_rel, 3)})"
         )
+
+
+#: A bare line-number token: `L` + 2+ digits that is not part of a path or a
+#: symbol and not one of the technical label forms `governance` defines.
+#: `scripts/pointer_scan.py::scan_line` reports a bare `L` token only when it
+#: sits next to a capability word, so a dangling `per L` pointer passes
+#: `lint_no_line_pointers` (exit 0) and drifts again at the next edit —
+#: exactly what happened to the two pointers in wayfinder req-7.
+_BARE_LINE_TOKEN = re.compile(r"(?<![0-9A-Za-z_./-])L\d{2,}(?![\w-])")
+
+
+def _pointer_scan():
+    """The shared pointer detector, loaded the way `tests/test_pointer_scan.py`
+    loads it (a module built by `module_from_spec` must be registered in
+    `sys.modules` before `exec_module`)."""
+    import importlib.util
+    import sys
+
+    if "pointer_scan" in sys.modules:
+        return sys.modules["pointer_scan"]
+    path = _REPO_ROOT / "scripts" / "pointer_scan.py"
+    spec = importlib.util.spec_from_file_location("pointer_scan", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["pointer_scan"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_no_bare_line_pointer_in_wayfinder_req7() -> None:
+    """wayfinder req-7: a cross-reference is identified by its Requirement
+    anchor, never by a raw line number (`governance` req-gov-6 clause 5).
+
+    CROSS-REFERENCE CONTRACT guard, not a numeric closed-form guard: the
+    numeric guards for req-7 live in `tests/test_beta.py` and
+    `tests/test_distance.py`.
+
+    Reads the EFFECTIVE requirement text (a pending delta supersedes the live
+    spec) and exempts a locator only through the shared detector's per-site
+    `pointer_scan._exempt` — never through a whole-line marker skip.
+    """
+    # Positive and negative controls: the regex must fire on the pre-fix
+    # token and must not fire on the technical labels or on 2-digit forms it
+    # is expected to catch.
+    # The tokens are assembled from parts so this guard does not itself
+    # trip `lint_no_line_pointers` (the detector scans `tests/`).
+    line_prefix = "L"
+    bad = "narrative `≈ 1.035` per " + line_prefix + "130); the assertion"
+    assert [m.group(0) for m in _BARE_LINE_TOKEN.finditer(bad)] == [
+        line_prefix + "130"
+    ]
+    labels = "`L2-normalization`, `L2_norm(c_i)`, `L4-postmean`"
+    assert _BARE_LINE_TOKEN.findall(labels) == []
+    assert _BARE_LINE_TOKEN.findall("per " + line_prefix + "24") == [
+        line_prefix + "24"
+    ]
+
+    ps = _pointer_scan()
+    text = _effective_requirement("wayfinder", WAYFINDER_REQ7)
+    offenders: list[tuple[int, str]] = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        sites = ps.scan_line("wayfinder/spec.md", lineno, line)
+        spans = [s.pos for s in sites if s.pos[0] >= 0]
+        for m in _BARE_LINE_TOKEN.finditer(line):
+            if any(
+                m.start() >= s.pos[0] and m.end() <= s.pos[1]
+                for s in sites
+                if s.pos[0] >= 0
+            ):
+                continue
+            if ps._exempt(line, m.start(), m.end(), spans):
+                continue
+            offenders.append((lineno, m.group(0)))
+    assert offenders == [], f"actual={offenders}"

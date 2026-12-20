@@ -69,7 +69,7 @@ def test_sigma_prime_gamma_init_health_check() -> None:
           20-dp transcription differs from the closed form by `3.12e-22`, which
           is `3.12e8 ×` the mandated tolerance and would make the requirement
           unsatisfiable. Neither operand may be cast through `float()` —
-          float64 resolution at this magnitude is `≈6.3e-18`, eleven orders of
+          float64 resolution at this magnitude is `≈6.3e-18`, twelve orders of
           magnitude coarser than `1e-30`, so a float64 comparison reports green
           while guarding nothing.
       (b) `round(σ'(−3.5), 5) == 0.02845` pins the narrative 4-sig-fig disclosure
