@@ -50,6 +50,14 @@ WAYFINDER_REQ24 = (
 GOVERNANCE_REQ1 = (
     "### Requirement: Test Guard Precision for Closed-Form Numerical Claims"
 )
+GOVERNANCE_REQ13 = (
+    "### Requirement: Default Relative Term In A Numerical Comparison "
+    "Must Be Declared And Derived"
+)
+GOVERNANCE_REQ18 = (
+    "### Requirement: Absolute Tolerance In A Numerical Comparison "
+    "Must Be Derived And Declared"
+)
 
 
 def _cut(text: str, heading: str) -> str:
@@ -65,8 +73,10 @@ def _cut(text: str, heading: str) -> str:
     start = lines.index(heading)
     end = len(lines)
     for i in range(start + 1, len(lines)):
-        if lines[i].startswith("### Requirement: ") or _ANCHOR.match(
-            lines[i].strip()
+        if (
+            lines[i].startswith("### Requirement: ")
+            or lines[i].startswith("## ")
+            or _ANCHOR.match(lines[i].strip())
         ):
             end = i
             break
@@ -161,6 +171,8 @@ def test_delta_and_live_spec_carry_the_same_text() -> None:
         ("wayfinder", WAYFINDER_REQ5),
         ("wayfinder", WAYFINDER_REQ24),
         ("governance", GOVERNANCE_REQ1),
+        ("governance", GOVERNANCE_REQ13),
+        ("governance", GOVERNANCE_REQ18),
         ("governance", "### Requirement: Cross-Reference Anchor Contract"),
     )
     for capability, heading in tracked:
@@ -622,3 +634,47 @@ def test_no_bare_line_pointer_in_wayfinder_req7() -> None:
                 continue
             offenders.append((lineno, m.group(0)))
     assert offenders == [], f"actual={offenders}"
+
+
+def _carries_absolute_only_exemption(text: str) -> bool:
+    """Detector: does this text contain the pre-fix standalone exemption sentence?"""
+    return (
+        "A comparator whose relative term defaults to absent (an absolute-only "
+        "form) is not constrained by this Requirement."
+    ) in text
+
+
+def test_req_gov_13_no_longer_exempts_absolute_only_comparators() -> None:
+    """`governance` req-gov-13 must not exempt absolute-only comparators: it redirects to req-gov-18.
+
+    FIX-020 residual: the old closing sentence made the absolute-tolerance
+    class unconstrained. The detector is run on a synthetic positive sample
+    first (a detector that cannot fire is not a check, req-gov-7), then on the
+    effective Requirement text.
+    """
+    synthetic = (
+        "A comparator whose relative term defaults to absent (an absolute-only "
+        "form) is not constrained by this Requirement."
+    )
+    assert _carries_absolute_only_exemption(synthetic), f"actual={synthetic!r}"
+    assert not _carries_absolute_only_exemption(""), "actual=empty text must not fire"
+
+    req13 = _effective_requirement("governance", GOVERNANCE_REQ13)
+    assert not _carries_absolute_only_exemption(req13), f"actual={req13[:200]!r}"
+    assert (
+        "it is constrained by req-gov-18 (absolute-tolerance derivation) instead"
+        in req13
+    ), f"actual={req13[200:600]!r}"
+    assert (
+        "the assertion MUST NOT be counted as satisfying this Requirement; "
+        "its absolute tolerance is judged under req-gov-18 instead"
+    ) in req13, "actual=req-gov-13 lacks the absolute-only redirect Scenario"
+
+    req18 = _effective_requirement("governance", GOVERNANCE_REQ18)
+    assert "`k·eps·|x|` for an integer `k ≥ 1`" in req18, f"actual={req18[:300]!r}"
+    assert "An absolute-only comparator is not exempt via req-gov-13" in req18, (
+        f"actual={req18[:300]!r}"
+    )
+    assert "a tolerance below the dtype's resolution MUST NOT stand as a precision claim" in req18, (
+        f"actual={req18[:300]!r}"
+    )
