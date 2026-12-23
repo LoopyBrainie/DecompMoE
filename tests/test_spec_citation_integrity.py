@@ -19,6 +19,8 @@ and a figure that was measured must be the same characters.
 from __future__ import annotations
 
 import re
+import subprocess
+from functools import lru_cache
 from pathlib import Path
 
 import mpmath as mp
@@ -114,7 +116,35 @@ def _delta_paths(capability: str) -> list[Path]:
         root / "specs" / capability / "spec.md"
         for root in sorted(roots, key=lambda path: path.name, reverse=True)
     ]
-    return [path for path in candidates if path.exists()]
+    present = [path for path in candidates if path.exists()]
+    return sorted(present, key=_chronology, reverse=True)
+
+
+@lru_cache(maxsize=None)
+def _last_commit_ts(relative_path: str) -> int:
+    """Unix time of the last commit touching a file; a huge value if untracked.
+
+    An untracked file (a change archived but not yet committed) is the newest
+    edit by definition, so it outranks every committed one.
+    """
+    out = subprocess.run(
+        ["git", "log", "-1", "--format=%ct", "--", relative_path],
+        cwd=_REPO_ROOT, capture_output=True, text=True, check=False,
+    )
+    text = out.stdout.strip()
+    return int(text) if text.isdigit() else 1 << 62
+
+
+def _chronology(path: Path) -> tuple[int, str]:
+    """Sort key: last-commit time first, name as the tie-breaker.
+
+    The name is a CREATION-date prefix, not a chronology: a change created on
+    2026-10-19 and archived on 2026-12-24 keeps the 10-19 name, so name order
+    would let an older archived delta shadow the text that actually ships
+    (the `2026-10-29-...` delta outranking the freshly archived
+    `2026-10-19-fix-ne2-plateau-attribution`). Commit time is the chronology.
+    """
+    return (_last_commit_ts(str(path.relative_to(_REPO_ROOT))), path.name)
 
 
 def _delta_for(capability: str, heading: str) -> Path | None:
