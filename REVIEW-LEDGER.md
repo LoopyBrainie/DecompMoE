@@ -1,6 +1,5 @@
 # REVIEW-LEDGER — DecompMoE SDD math-conformance review
 
-> **Loop**: `LOOPS.md` → "The DecompMoE SDD math-conformance review loop"
 > **Source of truth**: `openspec/specs/wayfinder/spec.md` (master, 31 Req)
 > + `openspec/specs/decompmoe-skeleton/spec.md` (master, 22 Req)
 > **Init intent (wayfinder)**: `wayfinder/map.md` + 23 tickets (per CLAUDE.md
@@ -76,15 +75,6 @@ measuring the logit gradient. Only the docstring misnames it.
 4. Optional hardening: add a 1-line anchor at the test top citing
    "`2 · 31 · 0.25 = 15.5` (Δβ · max|C^T c − 1| · max σ')" so the
    derivation is grep-able.
-
-**Lesson for the loop protocol** (retro-fitted to `LOOPS.md` in next
-patch): the next independent verification of a closed-form constant must
-also evaluate the **module-family root quantity** (here: `∂logit/∂γ` from
-the `MAX_GRAD_PER_GAMMA` family) alongside the **specific sub-quantity**
-(here: `∂β^eff/∂γ'`). When the two disagree, the constant has a labeling
-bug, not a value bug — and only the dual evaluation catches it. Original
-round 1 only evaluated the sub-quantity, which is why the labeling
-inconsistency was missed initially.
 
 ---
 
@@ -305,8 +295,4 @@ and corrects only its human-readable description. After this patch:
   - Finding 1 3-line patch — single bounded fix when convenient.
   - Round 2 audit of the 13 Reqs not deeply reviewed in round 1.
   - Apply-checklist 3.9-3.17 test rewrites (already-pinged, not yet
-    independently re-verified by this loop).
-- **No follow-up cron scheduled** — user can re-engage the loop with
-  `/loopy` or `/continuous-agent-loop <LOOPS.md>` for round 2 when
-  ready; this loop is a pull-driven, user-initiated workflow (per
-  LOOPS.md entry, no scheduled re-run).
+    independently re-verified).
