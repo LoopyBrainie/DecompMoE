@@ -151,8 +151,13 @@ def gamma_reset_for_phase2() -> float:
 
     Why `0.0` and not something closer to the saturation boundary: the exact
     threshold is `γ* = logit(σ(γ*))`, where `σ(γ*) = (cap − 0.1)/31.9 =
-    0.498420062695924765` with `cap = 15.9996`, i.e. `γ* =
-    −0.006319770250253427`, whose margin is `≈ 0` **by construction** — it is
+    0.498420062695924765` with `cap = 15.9996` (exact `γ* =
+    −0.0063197702502534928936`); the float64 reading depends on the cap
+    evaluated — `logit((cap − 0.1)/31.9)` at the implementation's
+    `phase_beta_max(3, 55_999) = 15.999600000000001` gives
+    `−0.006319770250253427`, at the decimal literal `15.9996` it gives
+    `−0.006319770250253539` (`wayfinder` req-24) — whose margin is `≈ 0`
+    **by construction** — it is
     the boundary, not a safe operating point. The rounded literal `−0.006318`
     does saturate, but only by `1.41e-5` in β-space (exact arithmetic), so
     `0.0`'s margin of `5.04e-2` is `≈ 3570×` larger. (Note `logit(0.498420) =

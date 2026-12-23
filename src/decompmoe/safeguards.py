@@ -243,7 +243,9 @@ def resurrect_expert(
     absence would make Req 28's "perturb the single cloned expert"
     unsatisfiable — which is why the previous form, returning the bare `ε`
     as the new centroid, was wrong: `ε ~ N(0, eps_std²·I)` has
-    `E‖ε‖₂ ≈ eps_std·sqrt(d_c) ≈ 0.2` at `d_c = 16, eps_std = 0.05`, so
+    `E‖ε‖₂ = eps_std·√2·Γ((d_c+1)/2)/Γ(d_c/2) ≈ 0.196901` at
+    `d_c = 16, eps_std = 0.05` (the RMS `eps_std·sqrt(d_c) = 0.2` is an
+    upper bound on the mean, not the mean), so
     assigning it to `c_i` broke `‖c_i‖₂ = 1` before any other invariant
     could be checked, and placed the revived expert in a direction
     orthogonal to its donor (`E[cos] ≈ 0`, `90.02°`).
