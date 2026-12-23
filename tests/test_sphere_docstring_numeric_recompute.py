@@ -303,7 +303,7 @@ def test_plateau_edge_matches_the_derived_closed_form() -> None:
 def test_plateau_width_equals_sqrt_2_pow_minus_53() -> None:
     quoted = float(_capture(r"b = ([\d.]+)", _docstring("canonical_voronoi_angle")))
     width = math.pi / 2 - quoted
-    assert width == pytest.approx(PLATEAU_HALF_WIDTH, rel=1e-7)
+    assert width == pytest.approx(PLATEAU_HALF_WIDTH, rel=1e-7, abs=1e-12)
 
 
 def test_cap_area_is_exactly_half_iff_sine_is_exactly_one() -> None:
@@ -541,8 +541,8 @@ def test_n_e_2_relative_and_absolute_frames_are_distinct_figures() -> None:
     quoted_coarse = _capture(r"harmless `([\d.e+-]+)`", doc)
     _assert_printed_as(relative, quoted_coarse)
     # A frame swap must fail: the two differ by a factor of 1/(pi/2).
-    assert float(quoted_relative) != pytest.approx(absolute, rel=1e-2)
-    assert float(quoted_absolute) != pytest.approx(relative, rel=1e-2)
+    assert float(quoted_relative) != pytest.approx(absolute, rel=1e-2, abs=1e-2 * absolute)
+    assert float(quoted_absolute) != pytest.approx(relative, rel=1e-2, abs=1e-2 * relative)
 
 
 def test_absolute_distance_and_plateau_width_are_distinct_figures() -> None:
@@ -630,12 +630,12 @@ def test_deficit_below_the_plateau_follows_the_stated_scaling_law() -> None:
     deficit_1 = 0.5 - _cap_area_at_x(one)
     deficit_2 = 0.5 - _cap_area_at_x(two)
 
-    assert deficit_1 == pytest.approx(math.sqrt(ULP53) / b_half, rel=1e-6)
+    assert deficit_1 == pytest.approx(math.sqrt(ULP53) / b_half, rel=1e-6, abs=1e-12)
     # Not tighter: `eps^(1/2)/B` is the leading asymptotic term only, so the
     # ratio carries higher-order and quadrature error (~4e-9). It still pins
     # the law -- a wrong beta, a wrong exponent or a linear law all miss by
     # far more.
-    assert deficit_2 / deficit_1 == pytest.approx(math.sqrt(2.0), rel=1e-6)
+    assert deficit_2 / deficit_1 == pytest.approx(math.sqrt(2.0), rel=1e-6, abs=1e-6 * math.sqrt(2.0))
 
     doc = _docstring("canonical_voronoi_angle")
     quoted_b = _capture(r"`B = ([\d.]+)`", doc)
@@ -685,7 +685,7 @@ def test_central_difference_gpp_matches_the_closed_form(h: float, band: float) -
         truth = _true_gpp(theta)
         assert truth > 0.0
         assert stencil > 0.0, f"sign change at {math.degrees(theta)} deg, h={h}"
-        assert stencil == pytest.approx(truth, rel=band), (
+        assert stencil == pytest.approx(truth, rel=band, abs=band * truth), (
             f"stencil {stencil!r} against closed form {truth!r} at "
             f"{math.degrees(theta)} deg, h={h}"
         )

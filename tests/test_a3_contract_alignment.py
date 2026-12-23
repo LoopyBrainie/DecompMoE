@@ -246,7 +246,7 @@ def test_lambda_at_signature_accepts_total_steps() -> None:
     sig = inspect.signature(loss._lambda_at)
     assert "total_steps" in sig.parameters, f"actual params={list(sig.parameters)}"
     assert sig.parameters["total_steps"].default == 100_000, (
-        f"actual default={sig.parameters['total_steps'].default!r}"
+        f"actual={sig.parameters["total_steps"].default!r}; " + (f"default={sig.parameters['total_steps'].default!r}")
     )
 
 
@@ -255,7 +255,7 @@ def test_beta_effective_forwards_total_steps_to_the_cap() -> None:
     sig = inspect.signature(schedule.beta_effective)
     assert "total_steps" in sig.parameters, f"actual params={list(sig.parameters)}"
     assert sig.parameters["total_steps"].default == 100_000, (
-        f"actual default={sig.parameters['total_steps'].default!r}"
+        f"actual={sig.parameters["total_steps"].default!r}; " + (f"default={sig.parameters['total_steps'].default!r}")
     )
     # gamma_p = 0 gives beta_param = 0.1 + 31.9·σ(0) = 16.05, so the cap binds
     # in both phases. (Both 15.5 and 16.05 exceed the cap, so the assertion is

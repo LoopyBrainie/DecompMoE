@@ -114,7 +114,7 @@ def test_counterfactual_floor_1_gamma_starvation() -> None:
     # ~25× starvation vs the adopted cold-start gradient.
     sp_adopted = sp(mpmath.mpf("-3.5"))
     ratio = sp_adopted / sp_cf
-    assert ratio == pytest.approx(25.0, rel=0.05), f"actual={float(ratio)}"
+    assert ratio == pytest.approx(25.0, rel=0.05, abs=0.05 * 25.0), f"actual={float(ratio)}"
     # The adopted floor is 0.1 (not 1.0) — the spec's actual prescription.
     # `BETA_MIN` is declared `Final[float]` and `0.1` is not binary-exact, so
     # req-gov-1 §2 requires `pytest.approx`. NOTE: this is a formality, not a
@@ -233,10 +233,10 @@ def test_logit_range() -> None:
     # Antipodal (Cᵀc = −1) → −2β;  identical (Cᵀc = 1) → 0.
     e1 = torch.eye(d_c)[0]
     assert distance.logit(e1, -e1, beta_val).item() == pytest.approx(-2 * beta_val, abs=1e-6), (
-        "antipodal C, c: Cᵀc = −1 → logit = −2β exactly"
+        f"actual={distance.logit(e1, -e1, beta_val).item()!r}; " + ("antipodal C, c: Cᵀc = −1 → logit = −2β exactly")
     )
     assert distance.logit(e1, e1, beta_val).item() == pytest.approx(0.0, abs=1e-6), (
-        "identical C, c: Cᵀc = 1 → logit = 0 exactly"
+        f"actual={distance.logit(e1, e1, beta_val).item()!r}; " + ("identical C, c: Cᵀc = 1 → logit = 0 exactly")
     )
 
 
@@ -269,7 +269,7 @@ def test_grad_C_bound() -> None:
     # ∂logit/∂C = β·c ⇒ β·e_2 ⇒ ‖grad‖₂ == β_max, exactly.
     grad_norm = grad.norm().item()
     assert grad_norm == pytest.approx(32.0, abs=1e-4), (
-        f"worst-case ‖∂logit/∂C‖₂ = {grad_norm}, expected exactly 32.0"
+        f"actual={grad_norm!r}; " + (f"worst-case ‖∂logit/∂C‖₂ = {grad_norm}, expected exactly 32.0")
     )
 
 
@@ -344,7 +344,7 @@ def test_grad_C_bound_is_angle_independent_in_c_i() -> None:
         grad = torch.autograd.grad(distance.logit(C, e1, b), C)[0]
         got = grad.norm().item()
         assert got == pytest.approx(want, abs=1e-9), (
-            f"angle {deg}°: ‖∂logit/∂C‖₂ = {got}, expected β·‖c‖₂ = {want}"
+            f"actual={got!r}; " + (f"angle {deg}°: ‖∂logit/∂C‖₂ = {got}, expected β·‖c‖₂ = {want}")
         )
     # The bound is tight at every angle, so 90° carries no special privilege.
     assert want == pytest.approx(32.0, abs=1e-9)
@@ -373,7 +373,7 @@ def test_grad_C_derivative_has_no_norm_C_factor_off_sphere() -> None:
     old_form = b * e2.norm().item() / float(C_off.detach().norm())
 
     assert got == pytest.approx(want, abs=1e-9), (
-        f"off-sphere ‖∂logit/∂C‖₂ = {got}, expected β·‖c‖₂ = {want}"
+        f"actual={got!r}; " + (f"off-sphere ‖∂logit/∂C‖₂ = {got}, expected β·‖c‖₂ = {want}")
     )
     assert got == pytest.approx(32.0, abs=1e-9)
     assert old_form == pytest.approx(16.0, abs=1e-9)
@@ -462,7 +462,7 @@ def test_grad_bound_tracks_centroid_norm_with_centroid_as_grad_variable() -> Non
         got = torch.autograd.grad(distance.logit(C, c_scaled, B), C)[0].norm().item()
         want = B * scale
         assert got == pytest.approx(want, abs=1e-9), (
-            f"‖c‖₂ = {scale}: ‖∂logit/∂C‖₂ = {got!r}, expected β·‖c‖₂ = {want}"
+            f"actual={got!r}; " + (f"‖c‖₂ = {scale}: ‖∂logit/∂C‖₂ = {got!r}, expected β·‖c‖₂ = {want}")
         )
     # Distinct scales must give distinct results — the guard is not degenerate.
     a = torch.autograd.grad(distance.logit(C, 1.0 * e2, B), C)[0].norm().item()
@@ -512,9 +512,9 @@ def test_grad_gamma_bound() -> None:
         beta.SIGMA_PRIME_AT_ZERO * beta.ANTIPODAL_INNER_EXTREME * (beta.BETA_MAX - beta.BETA_MIN),
         abs=1e-6,
     ), (
-        f"worst-case |∂logit/∂γ| = {abs(grad.item())}, expected "
+        f"actual={abs(grad.item())!r}; " + (f"worst-case |∂logit/∂γ| = {abs(grad.item())}, expected "
         f"σ'(0)·2·(β_max−β_min) = "
-        f"{beta.SIGMA_PRIME_AT_ZERO * beta.ANTIPODAL_INNER_EXTREME * (beta.BETA_MAX - beta.BETA_MIN)}"
+        f"{beta.SIGMA_PRIME_AT_ZERO * beta.ANTIPODAL_INNER_EXTREME * (beta.BETA_MAX - beta.BETA_MIN)}")
     )
 
 
@@ -541,11 +541,11 @@ def test_constants_exported() -> None:
     assert isinstance(beta.MAX_GRAD_PER_C, float)
     assert isinstance(beta.MAX_GRAD_PER_GAMMA, float)
     assert beta.MAX_GRAD_PER_C == pytest.approx(32.0, abs=1e-12), (
-        f"actual MAX_GRAD_PER_C = {beta.MAX_GRAD_PER_C}, expected 32.0"
+        f"actual={beta.MAX_GRAD_PER_C!r}; " + (f"MAX_GRAD_PER_C = {beta.MAX_GRAD_PER_C}, expected 32.0")
     )
     assert beta.MAX_GRAD_PER_GAMMA == pytest.approx(0.25 * 2 * 31.9, abs=1e-12), (
-        f"actual MAX_GRAD_PER_GAMMA = {beta.MAX_GRAD_PER_GAMMA}, "
-        f"expected σ'(0)·2·(β_max−β_min) = 0.25·2·31.9 = {0.25 * 2 * 31.9}"
+        f"actual={beta.MAX_GRAD_PER_GAMMA!r}; " + (f"MAX_GRAD_PER_GAMMA = {beta.MAX_GRAD_PER_GAMMA}, "
+        f"expected σ'(0)·2·(β_max−β_min) = 0.25·2·31.9 = {0.25 * 2 * 31.9}")
     )
 
 
@@ -561,8 +561,8 @@ def test_max_grad_per_gamma_phase4_closed_form() -> None:
     `decompmoe.beta` L42-45.
     """
     assert beta.MAX_GRAD_PER_GAMMA_PHASE4 == pytest.approx(0.25 * 2 * 31.0, abs=1e-12), (
-        f"actual MAX_GRAD_PER_GAMMA_PHASE4 = {beta.MAX_GRAD_PER_GAMMA_PHASE4}, "
-        f"expected σ'(0)·2·31 = 0.25·2·31 = {0.25 * 2 * 31.0}"
+        f"actual={beta.MAX_GRAD_PER_GAMMA_PHASE4!r}; " + (f"MAX_GRAD_PER_GAMMA_PHASE4 = {beta.MAX_GRAD_PER_GAMMA_PHASE4}, "
+        f"expected σ'(0)·2·31 = 0.25·2·31 = {0.25 * 2 * 31.0}")
     )
 
 
@@ -592,9 +592,9 @@ def test_max_grad_per_gamma_phase4() -> None:
     assert abs(grad.item()) == pytest.approx(
         beta.ANTIPODAL_INNER_EXTREME * 31.0 * beta.SIGMA_PRIME_AT_ZERO, abs=1e-6
     ), (
-        f"Phase-4 worst case |∂logit/∂γ'| = {abs(grad.item())}, "
+        f"actual={abs(grad.item())!r}; " + (f"Phase-4 worst case |∂logit/∂γ'| = {abs(grad.item())}, "
         f"expected 2·31·σ'(0) = "
-        f"{beta.ANTIPODAL_INNER_EXTREME * 31.0 * beta.SIGMA_PRIME_AT_ZERO}"
+        f"{beta.ANTIPODAL_INNER_EXTREME * 31.0 * beta.SIGMA_PRIME_AT_ZERO}")
     )
 
 
@@ -618,6 +618,6 @@ def test_max_grad_beta_phase4() -> None:
     assert abs(grad.item()) == pytest.approx(
         _MAX_GRAD_BETA_PHASE4_INTERNAL, abs=1e-3
     ), (
-        f"Phase-4 worst case |∂β^eff/∂γ'| = {abs(grad.item())}, "
-        f"expected {_MAX_GRAD_BETA_PHASE4_INTERNAL}"
+        f"actual={abs(grad.item())!r}; " + (f"Phase-4 worst case |∂β^eff/∂γ'| = {abs(grad.item())}, "
+        f"expected {_MAX_GRAD_BETA_PHASE4_INTERNAL}")
     )

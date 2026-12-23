@@ -389,9 +389,9 @@ def test_routing_residency_drift_guard() -> None:
     leave the 64 KiB / 4 KiB claims silently wrong.
     """
     cfg = config.MVPConfig()
-    assert cfg.H_kv == 8, f"actual_H_kv={cfg.H_kv}"
-    assert cfg.d_k == 128, f"actual_d_k={cfg.d_k}"
-    assert cfg.d_c == 16, f"actual_d_c={cfg.d_c}"
+    assert cfg.H_kv == 8, f"actual={cfg.H_kv!r}; " + (f"H_kv={cfg.H_kv}")
+    assert cfg.d_k == 128, f"actual={cfg.d_k!r}; " + (f"d_k={cfg.d_k}")
+    assert cfg.d_c == 16, f"actual={cfg.d_c!r}; " + (f"d_c={cfg.d_c}")
     assert (cfg.H_kv, cfg.d_k, cfg.d_c) == (8, 128, 16), (
         f"actual=({cfg.H_kv}, {cfg.d_k}, {cfg.d_c}); the Req 18 residency "
         f"closed forms 65_792 B and 4_096 B are only valid at (8, 128, 16)"

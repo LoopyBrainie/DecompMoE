@@ -378,7 +378,7 @@ def test_voronoi_canonical_mvp_value() -> None:
     # `decompmoe-skeleton Req 6 Voronoi Self-Consistency Threshold (#req-6)` 4dp display forms: `θ_Voronoi(16, 16) ≈ 67.24° (≈ 1.1735 rad)`.
     assert round(theta, 4) == 1.1735, f"actual={theta} → round4={round(theta, 4)}"
     assert round(math.degrees(theta), 2) == 67.24, (
-        f"actual_deg={math.degrees(theta)} → round2={round(math.degrees(theta), 2)}"
+        f"actual={round(math.degrees(theta), 2)!r}; " + (f"deg={math.degrees(theta)} → round2={round(math.degrees(theta), 2)}")
     )
     # Closed-form equation check at the returned angle (residual < 1e-9).
     s2 = math.sin(theta) ** 2
@@ -403,7 +403,7 @@ def test_voronoi_canonical_N_e_dependence() -> None:
     # `decompmoe-skeleton Req 6 Voronoi Self-Consistency Threshold (#req-6)` 4dp display forms: `θ_Voronoi(64, 16) ≈ 1.0205 rad (≈ 58.47°)`.
     assert round(theta_64, 4) == 1.0205, f"actual={theta_64} → round4={round(theta_64, 4)}"
     assert round(math.degrees(theta_64), 2) == 58.47, (
-        f"actual_deg={math.degrees(theta_64)} → round2={round(math.degrees(theta_64), 2)}"
+        f"actual={round(math.degrees(theta_64), 2)!r}; " + (f"deg={math.degrees(theta_64)} → round2={round(math.degrees(theta_64), 2)}")
     )
     # Principle: θ_64 must solve ½·I_{sin²θ}(7.5, ½) = 1/64 with residual < 1e-9.
     s2_64 = math.sin(theta_64) ** 2
@@ -471,7 +471,7 @@ def test_canonical_voronoi_angle_not_arctan_shortcut() -> None:
         f"actual error={error!r} ({tolerances:.1f} tolerances)"
     )
     # Measured, not merely bounded: the margin is ~5.1e5 tolerances at N_e=16.
-    assert tolerances == pytest.approx(507_773.2, rel=1e-3), f"actual={tolerances!r}"
+    assert tolerances == pytest.approx(507_773.2, rel=1e-3, abs=1e-3 * 507_773.2), f"actual={tolerances!r}"
 
     # --- 3b. the implementation itself must not contain the shortcut ---------
     # `canonical_voronoi_angle` solves by bisection on the defining equation;
@@ -613,7 +613,7 @@ def test_ct_decode_footprint_is_dtype_dependent() -> None:
     bytes_fp32 = C.shape[-1] * C.element_size()
     assert bytes_fp32 == 64, f"actual={bytes_fp32}"
     assert C.element_size() == pytest.approx(4.0, abs=1e-12), (
-        f"actual element_size={C.element_size()}"
+        f"actual={C.element_size()!r}; " + (f"element_size={C.element_size()}")
     )
 
     # Dtype transparency: half-precision inputs stay half-precision, so the
@@ -1021,16 +1021,16 @@ def test_voronoi_angle_precondition_is_area_below_half() -> None:
         canonical = sphere.canonical_voronoi_angle(N_e, d_c)
         area_fraction = sphere._cap_area(canonical, d_c)
         assert area_fraction == pytest.approx(1.0 / N_e, abs=1e-12), (
-            f"actual_A={area_fraction} for N_e={N_e}; by definition canonical is "
-            f"the cap whose area fraction is 1/N_e"
+            f"actual={area_fraction!r}; " + (f"A={area_fraction} for N_e={N_e}; by definition canonical is "
+            f"the cap whose area fraction is 1/N_e")
         )
         assert area_fraction < 0.5, (
             f"actual_A={area_fraction} for N_e={N_e}; the Jensen precondition "
             f"is A < 0.5"
         )
-        assert 0.5 / area_fraction == pytest.approx(N_e / 2.0, rel=1e-9), (
-            f"actual_margin={0.5 / area_fraction} for N_e={N_e}; the margin to "
-            f"the hemisphere ceiling is exactly N_e/2 at the equal-area ideal"
+        assert 0.5 / area_fraction == pytest.approx(N_e / 2.0, rel=1e-9, abs=1e-9 * (N_e / 2.0)), (
+            f"actual={0.5 / area_fraction!r}; " + (f"margin={0.5 / area_fraction} for N_e={N_e}; the margin to "
+            f"the hemisphere ceiling is exactly N_e/2 at the equal-area ideal")
         )
 
 
@@ -1084,9 +1084,9 @@ def test_voronoi_angle_honours_centroid_dtype() -> None:
     assert math.degrees(theta64) == pytest.approx(
         math.degrees(theta32), abs=1e-6
     ), (
-        f"actual_float64={math.degrees(theta64)} deg vs "
+        f"actual={math.degrees(theta64)!r}; " + (f"float64={math.degrees(theta64)} deg vs "
         f"actual_float32={math.degrees(theta32)} deg; the dtype cast must not "
-        f"change the result beyond float32 resolution"
+        f"change the result beyond float32 resolution")
     )
 
 
@@ -1375,7 +1375,7 @@ def test_sphere_norm_clipped_to_one_in_z_norm() -> None:
         out_norms.append(out.norm().item())
     for actual, target in zip(out_norms, expected_out_norms, strict=True):
         assert actual == pytest.approx(target, abs=1e-6), (
-            f"max(‖z‖, ε) formula: ‖out‖₂ = {actual}, expected {target}"
+            f"actual={actual!r}; " + (f"max(‖z‖, ε) formula: ‖out‖₂ = {actual}, expected {target}")
         )
 
 
@@ -1403,11 +1403,11 @@ def test_sphere_norm_sub_epsilon_idempotence_breakdown() -> None:
 
     once_norm = once.norm().item()
     assert once_norm == pytest.approx(0.5, abs=1e-6), (
-        f"first ‖out‖₂ = {once_norm}, expected 0.5 (= ‖z‖₂/ε)"
+        f"actual={once_norm!r}; " + (f"first ‖out‖₂ = {once_norm}, expected 0.5 (= ‖z‖₂/ε)")
     )
     twice_norm = twice.norm().item()
     assert twice_norm == pytest.approx(1.0, abs=1e-6), (
-        f"second ‖out‖₂ = {twice_norm}, expected 1.0 (idempotence breakdown)"
+        f"actual={twice_norm!r}; " + (f"second ‖out‖₂ = {twice_norm}, expected 1.0 (idempotence breakdown)")
     )
     assert once_norm != twice_norm, (
         "function MUST not be idempotent in sub-ε regime per spec AND WHEN"
@@ -1571,11 +1571,11 @@ def test_cap_area_dc2_affine_degeneration() -> None:
     for n_e, rel in rels:
         ratio = rel / n_e
         assert ratio == pytest.approx(1.4208e-14, abs=1e-17), (
-            f"actual_rel_over_n_e={ratio!r} for N_e={n_e} (rel={rel!r}); the "
+            f"actual={ratio!r}; " + (f"rel_over_n_e={ratio!r} for N_e={n_e} (rel={rel!r}); the "
             f"absolute deviation is bisection-limited and constant to one ulp, "
             f"so rel_dev / N_e = abs_dev / pi MUST be the same number for every "
             f"N_e. If this drifts, either the bisection tolerance changed or "
-            f"the deviation is no longer purely bisection-limited"
+            f"the deviation is no longer purely bisection-limited")
         )
 # ---------------------------------------------------------------------------
 # F9 / F10 — the two `src/decompmoe/sphere.py` docstring disclosures
@@ -1626,8 +1626,8 @@ def test_cap_area_pi_half_no_artificial_discontinuity() -> None:
 
     at_pi2 = sphere._cap_area(math.pi / 2, 16)
     assert at_pi2 == 0.5, (
-        f"actual_cap_area_at_pi2={at_pi2!r}; the x >= 1.0 early return must make "
-        f"this exactly 0.5 (bare == pins the early-return path itself)"
+        f"actual={at_pi2!r}; " + (f"cap_area_at_pi2={at_pi2!r}; the x >= 1.0 early return must make "
+        f"this exactly 0.5 (bare == pins the early-return path itself)")
     )
 
     h = 1e-7
@@ -1645,9 +1645,9 @@ def test_cap_area_pi_half_no_artificial_discontinuity() -> None:
     )
     true_step = exact_at - exact_lo
     assert just_below == pytest.approx(float(exact_lo), abs=1e-12), (
-        f"actual_cap_area_below={just_below!r}, exact={mpmath.nstr(exact_lo, 20)} "
+        f"actual={just_below!r}; " + (f"cap_area_below={just_below!r}, exact={mpmath.nstr(exact_lo, 20)} "
         f"at x={x_below!r}; the quadrature must agree with exact G at the "
-        f"argument it was given"
+        f"argument it was given")
     )
 
     # The load-bearing regression guard. The pre-fix step was 7.870852e-02, so
@@ -1661,9 +1661,9 @@ def test_cap_area_pi_half_no_artificial_discontinuity() -> None:
     )
     # ...and it is not merely small, it IS the analytic step.
     assert jump == pytest.approx(float(true_step), abs=1e-12), (
-        f"actual_jump={jump!r}, true_step={mpmath.nstr(true_step, 20)}; the step "
+        f"actual={jump!r}; " + (f"jump={jump!r}, true_step={mpmath.nstr(true_step, 20)}; the step "
         f"must equal the exact G's step at the same float argument, not merely "
-        f"fall under a threshold"
+        f"fall under a threshold")
     )
 
     # A vanishing fraction of the left limit, not a rounding artefact. This is
@@ -1677,9 +1677,9 @@ def test_cap_area_pi_half_no_artificial_discontinuity() -> None:
 
     ulps = (1.0 - x_below) / 2.0**-53
     assert ulps == pytest.approx(90.0, abs=1e-6), (
-        f"actual_ulps={ulps!r} (x_below={x_below!r}); expected 90 ulps, and "
+        f"actual={ulps!r}; " + (f"ulps={ulps!r} (x_below={x_below!r}); expected 90 ulps, and "
         f"specifically NOT math.nextafter(1.0, 0) — the two are different "
-        f"arguments and therefore carry different true steps"
+        f"arguments and therefore carry different true steps")
     )
     at_1ulp = sphere._cap_area(math.asin(math.sqrt(math.nextafter(1.0, 0.0))), 16)
     assert at_1ulp != just_below, (
@@ -1698,20 +1698,20 @@ def test_cap_area_pi_half_no_artificial_discontinuity() -> None:
     # unchanged by the fix and stays pinned as such.
     n_e2_angles = {sphere.canonical_voronoi_angle(2, d_c) for d_c in (2, 4, 16, 64)}
     assert len(n_e2_angles) == 1, (
-        f"actual_n_e2_angles={sorted(n_e2_angles)!r}; N_e=2 targets area 0.5, so "
-        f"bisection must converge to one shared value for every d_c"
+        f"actual={len(n_e2_angles)!r}; " + (f"n_e2_angles={sorted(n_e2_angles)!r}; N_e=2 targets area 0.5, so "
+        f"bisection must converge to one shared value for every d_c")
     )
     n_e2_angle = sphere.canonical_voronoi_angle(2, 16)
     assert n_e2_angle == pytest.approx(math.pi / 2, abs=1e-7), (
-        f"actual_n_e2_angle={n_e2_angle!r}; the N_e=2 answer must sit within "
-        f"1e-7 of pi/2"
+        f"actual={n_e2_angle!r}; " + (f"n_e2_angle={n_e2_angle!r}; the N_e=2 answer must sit within "
+        f"1e-7 of pi/2")
     )
     # Relative to pi/2 this is the `6.71e-09` the docstring quotes — the
     # bisection's bracket tolerance, not a quadrature residual.
     rel_to_pi2 = abs(n_e2_angle - math.pi / 2) / (math.pi / 2)
     assert rel_to_pi2 == pytest.approx(6.71e-09, abs=1e-11), (
-        f"actual_rel_to_pi2={rel_to_pi2!r}; disclosed 6.71e-09 for N_e=2, which "
-        f"is the deviation RELATIVE to pi/N_e rather than quadrature accuracy"
+        f"actual={rel_to_pi2!r}; " + (f"rel_to_pi2={rel_to_pi2!r}; disclosed 6.71e-09 for N_e=2, which "
+        f"is the deviation RELATIVE to pi/N_e rather than quadrature accuracy")
     )
 
 

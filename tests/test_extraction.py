@@ -468,8 +468,8 @@ def test_extract_C_signature() -> None:
     assert "H_kv" in names
     assert "d_c" in names
     assert sig.parameters["eps"].default == pytest.approx(1e-6, abs=1e-12), (
-        f"extract_C(eps=...) default MUST be 1e-6 per `decompmoe-skeleton Req 7 C Extraction Four-Step Pipeline (#req-7)`; "
-        f"got {sig.parameters['eps'].default!r}"
+        f"actual={sig.parameters["eps"].default!r}; " + (f"extract_C(eps=...) default MUST be 1e-6 per `decompmoe-skeleton Req 7 C Extraction Four-Step Pipeline (#req-7)`; "
+        f"got {sig.parameters['eps'].default!r}")
     )
 
 

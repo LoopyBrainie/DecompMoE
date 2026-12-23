@@ -69,7 +69,7 @@ def test_clip_grad_norm_threshold_closed_form() -> None:
     # Closed-form #2: Pre-clip norm value (`decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)`: "the pre-clip norm"; math
     # formula = ‖g‖₂ of input gradients before scaling).
     assert pre_norm == pytest.approx(expected_pre_norm, abs=1e-6), (
-        f"pre_norm returned = {pre_norm}, expected pre-clip ‖g‖₂ = {expected_pre_norm}"
+        f"actual={pre_norm!r}; " + (f"pre_norm returned = {pre_norm}, expected pre-clip ‖g‖₂ = {expected_pre_norm}")
     )
 
     # Closed-form #3: Post-clip strict upper bound (`decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)`: "all gradients
@@ -80,8 +80,8 @@ def test_clip_grad_norm_threshold_closed_form() -> None:
         f"post-clip norm {post_norm} > max_norm + tolerance 1e-5"
     )
     assert post_norm == pytest.approx(1.0, abs=1e-5), (
-        f"post-clip norm = {post_norm}, expected 1.0 (= max_norm); the scaling "
-        f"formula g * (max/‖g‖₂) targets exactly 1.0 when ‖g‖₂ > max_norm"
+        f"actual={post_norm!r}; " + (f"post-clip norm = {post_norm}, expected 1.0 (= max_norm); the scaling "
+        f"formula g * (max/‖g‖₂) targets exactly 1.0 when ‖g‖₂ > max_norm")
     )
 
 
@@ -124,8 +124,8 @@ def test_resurrection_trigger_window() -> None:
     history = [[1 / 256] * N_e for _ in range(250)]
     RATE_LIMIT = safeguards.RESURRECTION_RATE_LIMIT_STEPS  # 1000 per spec
     assert RATE_LIMIT == 1000, (
-        f"test setup precondition violated: RESURRECTION_RATE_LIMIT_STEPS "
-        f"= {RATE_LIMIT}, expected 1000 (spec closed-form constant)"
+        f"actual={RATE_LIMIT!r}; " + (f"test setup precondition violated: RESURRECTION_RATE_LIMIT_STEPS "
+        f"= {RATE_LIMIT}, expected 1000 (spec closed-form constant)")
     )
     current_step = 300
     res = safeguards.should_resurrect(
@@ -143,7 +143,7 @@ def test_resurrection_trigger_window() -> None:
         consec=200,
     )
     assert len(res) > 0, "first call must flag at least one expert"
-    assert len(res2) == 0, "second call within window must be rate-limited to empty"
+    assert len(res2) == 0, f"actual={len(res2)!r}; " + ("second call within window must be rate-limited to empty")
 
 
 def test_should_resurrect_rate_limit_boundary() -> None:
@@ -229,8 +229,8 @@ def test_resurrection_threshold_mvp_value() -> None:
         consec=200,
     )
     assert len(res2) == 0, (
-        f"f_i=threshold·1.01 > 1/(2·16) threshold={threshold} must NOT trigger "
-        f"(actual f_i={threshold*1.01})"
+        f"actual={len(res2)!r}; " + (f"f_i=threshold·1.01 > 1/(2·16) threshold={threshold} must NOT trigger "
+        f"(actual f_i={threshold*1.01})")
     )
 
 
@@ -270,8 +270,8 @@ def test_resurrection_threshold_N_e_64_legacy_value() -> None:
         consec=200,
     )
     assert len(res2) == 0, (
-        f"f_i=threshold·1.01 > 1/(2·64) threshold={threshold} must NOT trigger "
-        f"(actual f_i={threshold*1.01})"
+        f"actual={len(res2)!r}; " + (f"f_i=threshold·1.01 > 1/(2·64) threshold={threshold} must NOT trigger "
+        f"(actual f_i={threshold*1.01})")
     )
 
 
@@ -295,8 +295,8 @@ def test_resurrection_perturb_distribution() -> None:
     # E[ε²] is invariant under resampling for a fixed seed and tight at d_c=16
     # in expectation; tol=2·ε_std² to absorb d_c=16's small-sample noise).
     assert (eps ** 2).mean().item() == pytest.approx(0.0025, abs=1e-2), (
-        f"E[ε²] = {(eps ** 2).mean().item()}, expected 0.0025 (= 0.05²); "
-        f"spec: ε ~ N(0, 0.05²·I)"
+        f"actual={(eps ** 2).mean().item()!r}; " + (f"E[ε²] = {(eps ** 2).mean().item()}, expected 0.0025 (= 0.05²); "
+        f"spec: ε ~ N(0, 0.05²·I)")
     )
 
 
@@ -325,9 +325,9 @@ def test_loss_spike_defense_phase3plus() -> None:
     # If `LOSS_SPIKE_RATIO` is retuned, this test breaks loudly via the
     # closure check (instead of silently passing with a different ratio).
     assert safeguards.LOSS_SPIKE_RATIO == pytest.approx(2.5, abs=1e-12), (
-        f"LOSS_SPIKE_RATIO = {safeguards.LOSS_SPIKE_RATIO}, "
+        f"actual={safeguards.LOSS_SPIKE_RATIO!r}; " + (f"LOSS_SPIKE_RATIO = {safeguards.LOSS_SPIKE_RATIO}, "
         f"expected spec closed-form 2.5 (= LR_SPIKE threshold); "
-        f"if retuned, update `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` item (5) + this assertion atomically"
+        f"if retuned, update `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` item (5) + this assertion atomically")
     )
     ratio = safeguards.LOSS_SPIKE_RATIO  # 2.5 per spec
     assert safeguards.loss_spike_defense(L_task=5.0, L_task_ema=1.0, phase=3) is True
@@ -427,8 +427,8 @@ def test_resurrection_perturbation_eps_std_scale() -> None:
     # Closed-form expectation (CLAUDE.md §6 req-gov-1: pytest.approx(value, abs=...)
     # for float closures; 0.0025 = 0.05² = ε_std² is the spec's Gaussian variance).
     assert (eps ** 2).mean().item() == pytest.approx(0.0025, abs=5e-4), (
-        f"E[ε²] = {(eps ** 2).mean().item()}, expected 0.0025 (= 0.05²); "
-        f"if retuned, update both spec scenario and this assertion atomically"
+        f"actual={(eps ** 2).mean().item()!r}; " + (f"E[ε²] = {(eps ** 2).mean().item()}, expected 0.0025 (= 0.05²); "
+        f"if retuned, update both spec scenario and this assertion atomically")
     )
 
 
@@ -443,7 +443,7 @@ def test_resurrection_perturbation_rejects_0d_scalar() -> None:
     """
     torch.manual_seed(0)
     scalar_f = torch.tensor(0.5)  # ndim == 0
-    assert scalar_f.ndim == 0, "test setup invariant: scalar tensor must be 0-D"
+    assert scalar_f.ndim == 0, f"actual={scalar_f.ndim!r}; " + ("test setup invariant: scalar tensor must be 0-D")
     with pytest.raises(ValueError, match=r"ndim"):
         safeguards.resurrection_perturb_distribution(
             scalar_f, target_idx=3, eps_std=0.05, dim=16
@@ -549,7 +549,7 @@ def test_resurrect_expert_single_event_contract() -> None:
     # `abs=0` is forbidden by governance req-gov-1.
     c_norm = torch.linalg.norm(c_perturbed).item()
     assert c_norm == pytest.approx(1.0, abs=1e-6), (
-        f"‖c_perturbed‖₂ = {c_norm}, expected 1.0 within abs=1e-6"
+        f"actual={c_norm!r}; " + (f"‖c_perturbed‖₂ = {c_norm}, expected 1.0 within abs=1e-6")
     )
     # AC-43: donor proximity. Bare ε gave cos ≈ -0.000289 (≈ 90°); the
     # clone-then-perturb semantics give a strictly positive cosine.
@@ -559,16 +559,16 @@ def test_resurrect_expert_single_event_contract() -> None:
         f"(AC-43: perturbation must be applied to the donor centroid)"
     )
     assert β_new[j_star].item() == pytest.approx(0.85 * donor, abs=1e-6), (
-        f"β_new[{j_star}] = {β_new[j_star].item()}, expected {0.85 * donor}"
+        f"actual={β_new[j_star].item()!r}; " + (f"β_new[{j_star}] = {β_new[j_star].item()}, expected {0.85 * donor}")
     )
     assert β_new[i].item() == pytest.approx(0.85 * donor, abs=1e-6), (
-        f"β_new[{i}] = {β_new[i].item()}, expected {0.85 * donor} (donor value)"
+        f"actual={β_new[i].item()!r}; " + (f"β_new[{i}] = {β_new[i].item()}, expected {0.85 * donor} (donor value)")
     )
     for k in range(N_e):
         if k not in (i, j_star):
             assert β_new[k].item() == pytest.approx(
                 β_per_expert[k].item(), abs=1e-6
-            ), f"β_new[{k}] unexpectedly modified"
+            ), f"actual={β_new[k].item()!r}; " + (f"β_new[{k}] unexpectedly modified")
     assert β_new is not β_per_expert, (
         "β_new must be a NEW tensor (clone), not the input reference"
     )
@@ -592,8 +592,8 @@ def test_resurrect_expert_rejects_wrong_length_beta() -> None:
 
     cfg = MVPConfig()
     assert cfg.N_e == 16, (
-        f"test setup precondition violated: MVPConfig().N_e = {cfg.N_e}, "
-        f"expected 16 (per CLAUDE.md §5 MVP hyperparameters)"
+        f"actual={cfg.N_e!r}; " + (f"test setup precondition violated: MVPConfig().N_e = {cfg.N_e}, "
+        f"expected 16 (per CLAUDE.md §5 MVP hyperparameters)")
     )
     torch.manual_seed(0)
     c_centroids = nn.functional.normalize(torch.randn(cfg.N_e, cfg.d_c), dim=-1)
@@ -701,12 +701,12 @@ def test_named_constants_have_spec_values() -> None:
     # pytest.approx(...) in any form" — the effective-tolerance formula
     # `max(abs, rel·|expected|)` scales with magnitude and defeats "钉值零容差").
     assert safeguards.DEAD_EXPERT_CONSEC_STEPS == 200, (
-        f"DEAD_EXPERT_CONSEC_STEPS = {safeguards.DEAD_EXPERT_CONSEC_STEPS}, "
-        f"expected 200 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` (Five Numerical Safeguard Helpers) + L210 (Centroid Driver reference))"
+        f"actual={safeguards.DEAD_EXPERT_CONSEC_STEPS!r}; " + (f"DEAD_EXPERT_CONSEC_STEPS = {safeguards.DEAD_EXPERT_CONSEC_STEPS}, "
+        f"expected 200 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` (Five Numerical Safeguard Helpers) + L210 (Centroid Driver reference))")
     )
     assert safeguards.RESURRECTION_RATE_LIMIT_STEPS == 1000, (
-        f"RESURRECTION_RATE_LIMIT_STEPS = {safeguards.RESURRECTION_RATE_LIMIT_STEPS}, "
-        f"expected 1000 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` (Five Numerical Safeguard Helpers) + L210 (Centroid Driver reference))"
+        f"actual={safeguards.RESURRECTION_RATE_LIMIT_STEPS!r}; " + (f"RESURRECTION_RATE_LIMIT_STEPS = {safeguards.RESURRECTION_RATE_LIMIT_STEPS}, "
+        f"expected 1000 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` (Five Numerical Safeguard Helpers) + L210 (Centroid Driver reference))")
     )
 
     # (Integer closed-form claims continue below with the BETA saturation
@@ -716,12 +716,12 @@ def test_named_constants_have_spec_values() -> None:
     # "钉值零容差" tolerance for FP literals — see CLAUDE.md §6 last bullet
     # integer-vs-float binary exemption rationale).
     assert safeguards.LOSS_SPIKE_RATIO == pytest.approx(2.5, abs=1e-12), (
-        f"LOSS_SPIKE_RATIO = {safeguards.LOSS_SPIKE_RATIO}, "
-        f"expected 2.5 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` item (5))"
+        f"actual={safeguards.LOSS_SPIKE_RATIO!r}; " + (f"LOSS_SPIKE_RATIO = {safeguards.LOSS_SPIKE_RATIO}, "
+        f"expected 2.5 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` item (5))")
     )
     assert safeguards.LOSS_SPIKE_LR_SCALE == pytest.approx(0.8, abs=1e-12), (
-        f"LOSS_SPIKE_LR_SCALE = {safeguards.LOSS_SPIKE_LR_SCALE}, "
-        f"expected 0.8 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` item (5))"
+        f"actual={safeguards.LOSS_SPIKE_LR_SCALE!r}; " + (f"LOSS_SPIKE_LR_SCALE = {safeguards.LOSS_SPIKE_LR_SCALE}, "
+        f"expected 0.8 (per `decompmoe-skeleton Req 12 Five Numerical Safeguard Helpers (#req-12)` item (5))")
     )
 
     # β saturation thresholds: closed-form derived from BETA_MAX.
@@ -733,14 +733,14 @@ def test_named_constants_have_spec_values() -> None:
     assert safeguards.BETA_SATURATION_WARN == pytest.approx(
         0.95 * 32.0, abs=1e-12
     ), (
-        f"BETA_SATURATION_WARN = {safeguards.BETA_SATURATION_WARN}, "
-        f"expected 0.95 · 32 = {0.95 * 32.0}"
+        f"actual={safeguards.BETA_SATURATION_WARN!r}; " + (f"BETA_SATURATION_WARN = {safeguards.BETA_SATURATION_WARN}, "
+        f"expected 0.95 · 32 = {0.95 * 32.0}")
     )
     assert safeguards.BETA_SATURATION_HALVE == pytest.approx(
         0.90 * 32.0, abs=1e-12
     ), (
-        f"BETA_SATURATION_HALVE = {safeguards.BETA_SATURATION_HALVE}, "
-        f"expected 0.90 · 32 = {0.90 * 32.0}"
+        f"actual={safeguards.BETA_SATURATION_HALVE!r}; " + (f"BETA_SATURATION_HALVE = {safeguards.BETA_SATURATION_HALVE}, "
+        f"expected 0.90 · 32 = {0.90 * 32.0}")
     )
     # Also assert the MVP-evaluated literal value (per `wayfinder Req 13 Numerical Safeguards (#req-13)`):
     # `BETA_SATURATION_WARN = 30.4` (95% of β_max), `BETA_SATURATION_HALVE
@@ -780,20 +780,20 @@ def test_max_grad_constants_principle_form() -> None:
     assert beta_mod.MAX_GRAD_PER_GAMMA == pytest.approx(
         0.25 * 2 * 31.9, abs=1e-12
     ), (
-        f"MAX_GRAD_PER_GAMMA = {beta_mod.MAX_GRAD_PER_GAMMA}, "
-        f"expected σ'(0)·2·(β_max−β_min) = 0.25·2·31.9 = {0.25 * 2 * 31.9}"
+        f"actual={beta_mod.MAX_GRAD_PER_GAMMA!r}; " + (f"MAX_GRAD_PER_GAMMA = {beta_mod.MAX_GRAD_PER_GAMMA}, "
+        f"expected σ'(0)·2·(β_max−β_min) = 0.25·2·31.9 = {0.25 * 2 * 31.9}")
     )
     assert beta_mod.MAX_GRAD_PER_GAMMA_PHASE4 == pytest.approx(
         0.25 * 2 * 31.0, abs=1e-12
     ), (
-        f"MAX_GRAD_PER_GAMMA_PHASE4 = {beta_mod.MAX_GRAD_PER_GAMMA_PHASE4}, "
-        f"expected σ'(0)·2·31 = 0.25·2·31 = {0.25 * 2 * 31.0}"
+        f"actual={beta_mod.MAX_GRAD_PER_GAMMA_PHASE4!r}; " + (f"MAX_GRAD_PER_GAMMA_PHASE4 = {beta_mod.MAX_GRAD_PER_GAMMA_PHASE4}, "
+        f"expected σ'(0)·2·31 = 0.25·2·31 = {0.25 * 2 * 31.0}")
     )
     assert beta_mod._MAX_GRAD_BETA_PHASE4_INTERNAL == pytest.approx(
         31.0 * 0.25, abs=1e-12
     ), (
-        f"_MAX_GRAD_BETA_PHASE4_INTERNAL = {beta_mod._MAX_GRAD_BETA_PHASE4_INTERNAL}, "
-        f"expected 31·σ'(0) = 31·0.25 = {31.0 * 0.25}"
+        f"actual={beta_mod._MAX_GRAD_BETA_PHASE4_INTERNAL!r}; " + (f"_MAX_GRAD_BETA_PHASE4_INTERNAL = {beta_mod._MAX_GRAD_BETA_PHASE4_INTERNAL}, "
+        f"expected 31·σ'(0) = 31·0.25 = {31.0 * 0.25}")
     )
     # Float closed-form: `pytest.approx` with `abs=1e-12` per
     # `governance/spec.md` req-gov-1 §2. The constant is declared
@@ -823,14 +823,14 @@ def test_dead_expert_threshold_mvp_closed_form() -> None:
     thr = safeguards._dead_expert_threshold(16)
     # Closed-form derivation: `1 / (2 · N_e)` evaluated at N_e=16
     assert thr == pytest.approx(1.0 / (2.0 * 16.0), abs=1e-12), (
-        f"_dead_expert_threshold(16) = {thr}, expected 1/(2·16) = {1.0 / 32.0}"
+        f"actual={thr!r}; " + (f"_dead_expert_threshold(16) = {thr}, expected 1/(2·16) = {1.0 / 32.0}")
     )
     # MVP-evaluated literal: 1/32 = 0.03125 (FP-exact)
     assert thr == pytest.approx(1.0 / 32.0, abs=1e-12), (
-        f"_dead_expert_threshold(16) = {thr}, expected 1/32 = {1.0 / 32.0}"
+        f"actual={thr!r}; " + (f"_dead_expert_threshold(16) = {thr}, expected 1/32 = {1.0 / 32.0}")
     )
     assert thr == pytest.approx(0.03125, abs=1e-12), (
-        f"_dead_expert_threshold(16) = {thr}, expected 0.03125 (FP-exact)"
+        f"actual={thr!r}; " + (f"_dead_expert_threshold(16) = {thr}, expected 0.03125 (FP-exact)")
     )
 
 
@@ -844,13 +844,13 @@ def test_dead_expert_threshold_legacy_N_e_64_closed_form() -> None:
     """
     thr = safeguards._dead_expert_threshold(64)
     assert thr == pytest.approx(1.0 / (2.0 * 64.0), abs=1e-12), (
-        f"_dead_expert_threshold(64) = {thr}, expected 1/(2·64) = {1.0 / 128.0}"
+        f"actual={thr!r}; " + (f"_dead_expert_threshold(64) = {thr}, expected 1/(2·64) = {1.0 / 128.0}")
     )
     assert thr == pytest.approx(1.0 / 128.0, abs=1e-12), (
-        f"_dead_expert_threshold(64) = {thr}, expected 1/128 = {1.0 / 128.0}"
+        f"actual={thr!r}; " + (f"_dead_expert_threshold(64) = {thr}, expected 1/128 = {1.0 / 128.0}")
     )
     assert thr == pytest.approx(0.0078125, abs=1e-12), (
-        f"_dead_expert_threshold(64) = {thr}, expected 0.0078125 (FP-exact)"
+        f"actual={thr!r}; " + (f"_dead_expert_threshold(64) = {thr}, expected 0.0078125 (FP-exact)")
     )
 
 
@@ -927,7 +927,7 @@ def test_nan_ladder_lr_scale_equivalence_to_lr_div_10() -> None:
     assert halt is False
     # Closed-form: lr_scale × 10 MUST equal 1.0 (i.e. lr_scale IS 1/10).
     assert lr_scale * 10.0 == pytest.approx(1.0, abs=1e-12), (
-        f"nan_ladder(3)[1] = {lr_scale}; lr_scale × 10 = {lr_scale * 10.0} ≠ 1.0"
+        f"actual={lr_scale * 10.0!r}; " + (f"nan_ladder(3)[1] = {lr_scale}; lr_scale × 10 = {lr_scale * 10.0} ≠ 1.0")
     )
     # And the literal-evaluated form: 0.1 (FP-exact match with 1/10).
     assert lr_scale == pytest.approx(0.1, abs=1e-12)

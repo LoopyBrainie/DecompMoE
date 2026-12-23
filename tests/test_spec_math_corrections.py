@@ -178,5 +178,5 @@ def test_degenerate_cross_head_mean_breaks_the_unit_norm_bound() -> None:
     C = extraction.extract_C(K, V, W_K, W_V, bias, H_kv=heads, d_c=d_c)
     norms = C.norm(dim=-1)
     assert float(norms.max()) == pytest.approx(0.0, abs=1e-12), (
-        "the degenerate cross-head mean must collapse the output norm"
+        f"actual={float(norms.max())!r}; " + ("the degenerate cross-head mean must collapse the output norm")
     )

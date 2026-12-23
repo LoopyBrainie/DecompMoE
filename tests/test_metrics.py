@@ -108,7 +108,7 @@ def test_mci_uniform_token_distribution() -> None:
     d_c, k = 16, 2
     T = torch.stack([torch.eye(d_c)[j] for j in range(d_c) for _ in range(k)])
     _mci = metrics.MCI(T).item()
-    assert _mci == pytest.approx(1.0, abs=1e-12), f"actual MCI(uniform) = {_mci}, expected 1.0"
+    assert _mci == pytest.approx(1.0, abs=1e-12), f"actual={_mci!r}; " + (f"MCI(uniform) = {_mci}, expected 1.0")
 
 
 def test_mci_rank1_token_distribution() -> None:
@@ -120,7 +120,7 @@ def test_mci_rank1_token_distribution() -> None:
     T = torch.zeros(32, d_c)
     T[:, 0] = 1.0
     _mci = metrics.MCI(T).item()
-    assert _mci == pytest.approx(1.0 / d_c, abs=1e-12), f"actual MCI(rank-1) = {_mci}, expected 1/d_c = {1.0 / d_c}"
+    assert _mci == pytest.approx(1.0 / d_c, abs=1e-12), f"actual={_mci!r}; " + (f"MCI(rank-1) = {_mci}, expected 1/d_c = {1.0 / d_c}")
 
 
 def test_mci_range_bound() -> None:
@@ -177,7 +177,7 @@ def test_mci_centered_covariance_upper_endpoint_unreachable() -> None:
     mci_centered = 1.0 / (d_c * (lam_norm ** 2).sum())
     # Upper endpoint unreachable: mci_centered < 1.0 (strictly)
     assert mci_centered.item() == pytest.approx((d_c - 1) / d_c, abs=1e-6), (
-        f"MCI_centered = {mci_centered.item()}, expected (d_c − 1)/d_c = {(d_c - 1) / d_c:.6f}"
+        f"actual={mci_centered.item()!r}; " + (f"MCI_centered = {mci_centered.item()}, expected (d_c − 1)/d_c = {(d_c - 1) / d_c:.6f}")
     )
     assert mci_centered.item() < 1.0, (
         f"MCI_centered = {mci_centered.item()} must be strictly less than 1.0 "
@@ -256,16 +256,16 @@ def test_mci_uncentered_both_endpoints_attainable_principle() -> None:
     T_uniform = torch.eye(d_c)
     mci_upper = metrics.MCI(T_uniform).item()
     assert mci_upper == pytest.approx(1.0, abs=1e-12), (
-        f"MCI(uniform) = {mci_upper} must equal 1.0 (upper endpoint, "
-        f"verifies `wayfinder Req 20 MCI row (#req-20-mci)` Reason claim 3 upper endpoint attainability)"
+        f"actual={mci_upper!r}; " + (f"MCI(uniform) = {mci_upper} must equal 1.0 (upper endpoint, "
+        f"verifies `wayfinder Req 20 MCI row (#req-20-mci)` Reason claim 3 upper endpoint attainability)")
     )
     # Lower endpoint (rank-1, |T| = d_c copies of e_1)
     T_rank1 = torch.zeros(d_c, d_c)
     T_rank1[:, 0] = 1.0
     mci_lower = metrics.MCI(T_rank1).item()
     assert mci_lower == pytest.approx(1.0 / d_c, abs=1e-12), (
-        f"MCI(rank-1) = {mci_lower} must equal 1/d_c = {1.0 / d_c} (lower endpoint, "
-        f"verifies `wayfinder Req 20 MCI row (#req-20-mci)` Reason claim 3 lower endpoint attainability)"
+        f"actual={mci_lower!r}; " + (f"MCI(rank-1) = {mci_lower} must equal 1/d_c = {1.0 / d_c} (lower endpoint, "
+        f"verifies `wayfinder Req 20 MCI row (#req-20-mci)` Reason claim 3 lower endpoint attainability)")
     )
     # Both endpoints attainable within declared range [1/d_c, 1]
     assert 1.0 / d_c <= mci_lower and mci_upper <= 1.0 + 1e-12, (
@@ -502,7 +502,7 @@ def test_sp_all_dead_is_bit_distinguishable_from_live_zero() -> None:
     assign = torch.tensor([0, 0, 1, 1], dtype=torch.long)
 
     live = metrics.SP(centroids, assign, C)
-    assert live.item() == 0.0, f"live witness must be exactly 0.0, got {live!r}"
+    assert live.item() == 0.0, f"actual={live.item()!r}; " + (f"live witness must be exactly 0.0, got {live!r}")
     # Premise check, not conclusion check: `live` really is the bit-zero tensor
     # the old `_ZERO` sentinel carried, so *that* sentinel is what would have made
     # the two paths indistinguishable. `torch.equal(dead, live)` cannot express
