@@ -482,6 +482,42 @@ def test_grad_bound_tracks_centroid_norm_with_centroid_as_grad_variable() -> Non
     assert grad_c.norm().item() == pytest.approx(B * C.norm().item(), abs=1e-9)
 
 
+def test_max_grad_per_ci_is_the_centroid_side_twin_of_max_grad_per_c() -> None:
+    """Spec req-5 / req-20: `MAX_GRAD_PER_CI: Final[float] = 32.0` is the c_i-side
+    twin of `MAX_GRAD_PER_C`, and the centroid-side bound holds at equality.
+
+    `logit = β·(Cᵀc_i − 1)` gives `∂logit/∂c_i = β·C`; on the unit sphere
+    `‖∂logit/∂c_i‖₂ = β ≤ β_max = 32`, exactly as `‖∂logit/∂C‖₂ = β·‖c_i‖₂`
+    (wayfinder Req 7 states both bounds in parallel).
+    """
+    torch.manual_seed(0)
+    from decompmoe import MAX_GRAD_PER_CI as PKG_MAX_GRAD_PER_CI
+
+    assert isinstance(beta.MAX_GRAD_PER_CI, float)
+    assert beta.MAX_GRAD_PER_CI == 32.0, (
+        f"actual={beta.MAX_GRAD_PER_CI!r}; "
+        + (f"MAX_GRAD_PER_CI = {beta.MAX_GRAD_PER_CI}, expected 32.0")
+    )
+    assert beta.MAX_GRAD_PER_CI == beta.MAX_GRAD_PER_C
+    assert beta.MAX_GRAD_PER_CI == beta.BETA_MAX
+    assert PKG_MAX_GRAD_PER_CI == beta.MAX_GRAD_PER_CI, (
+        f"actual={PKG_MAX_GRAD_PER_CI!r}; MAX_GRAD_PER_CI must be re-exported "
+        "on the package surface (req-1 union)"
+    )
+
+    e1 = torch.eye(16, dtype=torch.double)[0]
+    e2 = torch.eye(16, dtype=torch.double)[1]
+    C = e1.clone().requires_grad_(True)
+    c_leaf = e2.clone().requires_grad_(True)
+    grad_c = torch.autograd.grad(
+        distance.logit(C, c_leaf, beta.MAX_GRAD_PER_CI), c_leaf
+    )[0].norm().item()
+    assert grad_c == pytest.approx(beta.MAX_GRAD_PER_CI, abs=1e-9), (
+        f"actual={grad_c!r}; ‖∂logit/∂c_i‖₂ on the unit sphere must equal "
+        f"MAX_GRAD_PER_CI = {beta.MAX_GRAD_PER_CI}"
+    )
+
+
 def test_grad_gamma_bound() -> None:
     """Worst case: γ = 0, c = −e_1 → |∂logit/∂γ| == 15.95 within abs=1e-3.
 
@@ -537,8 +573,10 @@ def test_constants_exported() -> None:
     FP-exact constant-vs-literal comparisons.
     """
     assert hasattr(beta, "MAX_GRAD_PER_C")
+    assert hasattr(beta, "MAX_GRAD_PER_CI")
     assert hasattr(beta, "MAX_GRAD_PER_GAMMA")
     assert isinstance(beta.MAX_GRAD_PER_C, float)
+    assert isinstance(beta.MAX_GRAD_PER_CI, float)
     assert isinstance(beta.MAX_GRAD_PER_GAMMA, float)
     assert beta.MAX_GRAD_PER_C == pytest.approx(32.0, abs=1e-12), (
         f"actual={beta.MAX_GRAD_PER_C!r}; " + (f"MAX_GRAD_PER_C = {beta.MAX_GRAD_PER_C}, expected 32.0")

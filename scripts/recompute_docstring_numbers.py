@@ -700,10 +700,10 @@ def check_public_surface() -> None:
     print(f"         package __all__      = {len(pkg_all)} "
           f"(= {len(union)} names + {len(dunders)} dunders -> {len(union) + len(dunders)})")
 
-    report("claim 8 de-duplicated union is 76", len(union) == 76, f"got {len(union)}")
-    report("claim 8 un-deduplicated sum is 77", flat_sum == 77, f"got {flat_sum}")
+    report("claim 8 de-duplicated union is 77", len(union) == 77, f"got {len(union)}")
+    report("claim 8 un-deduplicated sum is 78", flat_sum == 78, f"got {flat_sum}")
     report(
-        "claim 8 package __all__ is 79",
+        "claim 8 package __all__ is 80",
         len(pkg_all) == len(union) + len(dunders),
         f"got {len(pkg_all)}",
     )

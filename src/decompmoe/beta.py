@@ -8,6 +8,7 @@ This module materializes Req 7 of `openspec/specs/wayfinder/spec.md`:
 
 The gradient upper-bound constants are derived from ticket A4-1:
     ‖∂logit/∂C‖₂ ≤ β_max = 32
+    ‖∂logit/∂c_i‖₂ ≤ β_max = 32
     |∂logit/∂γ_i| ≤ 0.5 · (β_max − β_min) = 15.95
 
 These constants live here (not in `MVPConfig`) per design.md D1 — they are
@@ -31,6 +32,10 @@ BETA_MIN: Final[float] = 0.1
 BETA_MAX: Final[float] = 32.0
 # ‖∂logit/∂C‖₂ ≤ β_max = 32 (per Req 7 / A4-1)
 MAX_GRAD_PER_C: Final[float] = 32.0
+# ‖∂logit/∂c_i‖₂ ≤ β_max = 32 — the centroid-side twin of MAX_GRAD_PER_C:
+# ∂logit/∂c_i = β·C, so on the unit sphere ‖∂logit/∂c_i‖₂ = β ≤ β_max = 32
+# exactly as on the C side (Req 7 states both bounds in parallel).
+MAX_GRAD_PER_CI: Final[float] = 32.0
 # Sigmoid derivative extreme: σ'(0) = max σ(γ)·(1 − σ(γ)) over γ ∈ ℝ.
 # Canonical name for grep-testability against future sigmoid retunes
 # (per `CLAUDE.md §6 第 8 条`: formula must reflect mathematical principle).
@@ -120,6 +125,7 @@ __all__ = [
     "BETA_MIN",
     "BETA_MAX",
     "MAX_GRAD_PER_C",
+    "MAX_GRAD_PER_CI",
     "MAX_GRAD_PER_GAMMA",
     "MAX_GRAD_PER_GAMMA_PHASE4",
     "inverse_temperature",

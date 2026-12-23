@@ -10,7 +10,7 @@ Naming convention (Req 1):
     - alias (design prose, docstrings only): "GeoMoE"
 
 The public surface is the de-duplicated union of the 13 submodules' `__all__`
-entries: 76 names, plus the 3 dunders below for 79 in total (req-1).
+entries: 77 names, plus the 3 dunders below for 80 in total (req-1).
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from decompmoe.beta import (  # noqa: F401
     BETA_MAX,
     BETA_MIN,
     MAX_GRAD_PER_C,
+    MAX_GRAD_PER_CI,
     MAX_GRAD_PER_GAMMA,
     MAX_GRAD_PER_GAMMA_PHASE4,
     inverse_temperature,
@@ -158,6 +159,7 @@ __all__ = [
     "L_total",
     "LossParts",
     "MAX_GRAD_PER_C",
+    "MAX_GRAD_PER_CI",
     "MAX_GRAD_PER_GAMMA",
     "MAX_GRAD_PER_GAMMA_PHASE4",
     "MCI",

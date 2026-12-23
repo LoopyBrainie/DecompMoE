@@ -70,8 +70,8 @@ def S_load(f_per_expert: Tensor) -> Tensor:
     return f_per_expert.shape[-1] * f_per_expert.max(dim=-1).values
 
 
-# Private, NOT exported: req-1 pins the public surface at the 76-name union, so
-# exposing the window as a public symbol would push it to 77 -- exactly the
+# Private, NOT exported: req-1 pins the public surface at the 77-name union, so
+# exposing the window as a public symbol would push it to 78 -- exactly the
 # un-deduplicated per-module sum req-1 forbids as the expected total.
 _UR_WINDOW_STEPS: Final[int] = 100
 

@@ -36,7 +36,7 @@ PKG_DIR = pathlib.Path(decompmoe.__file__).parent
 
 # ===================================================================== AC-78
 def test_all_is_deduplicated_union_of_submodule_alls() -> None:
-    """req-1: the union is 76 names; the naive per-module sum is 77 and is NOT the total."""
+    """req-1: the union is 77 names; the naive per-module sum is 78 and is NOT the total."""
     per_module: dict[str, list[str]] = {}
     for p in sorted(PKG_DIR.glob("*.py")):
         if p.name == "__init__.py":
@@ -53,10 +53,10 @@ def test_all_is_deduplicated_union_of_submodule_alls() -> None:
     total_sum = sum(len(v) for v in per_module.values())
 
     # Integer closed forms -> bare == (governance req-gov-1).
-    assert len(union) == 76, f"actual={len(union)} (expected the de-duplicated union 76)"
-    assert total_sum == 77, f"actual={total_sum} (the per-module sum, MUST NOT be the target)"
-    assert len(decompmoe.__all__) == 79, f"actual={len(decompmoe.__all__)} (76 + 3 dunders)"
-    assert len(set(decompmoe.__all__)) == 79, (
+    assert len(union) == 77, f"actual={len(union)} (expected the de-duplicated union 77)"
+    assert total_sum == 78, f"actual={total_sum} (the per-module sum, MUST NOT be the target)"
+    assert len(decompmoe.__all__) == 80, f"actual={len(decompmoe.__all__)} (77 + 3 dunders)"
+    assert len(set(decompmoe.__all__)) == 80, (
         f"actual={len(set(decompmoe.__all__))} unique names "
         f"(duplicates={sorted({n for n in decompmoe.__all__ if decompmoe.__all__.count(n) > 1})})"
     )
@@ -493,12 +493,12 @@ def test_centroid_driver_per_expert_mask_does_not_collapse_territories() -> None
 
 # ===================================================================== AC-41
 def test_ur_window_constant_is_100_and_stays_off_the_public_surface() -> None:
-    """AC-41: req-20 fixes `W = 100`; req-1 fixes the public surface at 76 names.
+    """AC-41: req-20 fixes `W = 100`; req-1 fixes the public surface at 77 names.
 
     Integer closed form -> bare `==`, never `pytest.approx(..., abs=0)`.
-    The package-level count is 79 = the 76-name union plus the 3 dunder
+    The package-level count is 80 = the 77-name union plus the 3 dunder
     entries `__version__` / `__canonical_name__` / `__alias__`; req-1 pins all
-    three numbers and forbids the naive per-module sum of 77.
+    three numbers and forbids the naive per-module sum of 78.
     """
     assert metrics._UR_WINDOW_STEPS == 100, (
         f"actual=W {metrics._UR_WINDOW_STEPS!r} expected 100 (spec wayfinder req-20)"
@@ -507,9 +507,9 @@ def test_ur_window_constant_is_100_and_stays_off_the_public_surface() -> None:
         "actual=_UR_WINDOW_STEPS is exported from metrics.__all__"
     )
     assert "_UR_WINDOW_STEPS" not in decompmoe.__all__, (
-        "actual=_UR_WINDOW_STEPS leaked into the package __all__; req-1 pins 76"
+        "actual=_UR_WINDOW_STEPS leaked into the package __all__; req-1 pins 77"
     )
-    assert len(decompmoe.__all__) == 79, f"actual={len(decompmoe.__all__)}"
+    assert len(decompmoe.__all__) == 80, f"actual={len(decompmoe.__all__)}"
 
 
 def test_ur_truncates_to_the_most_recent_100_steps() -> None:

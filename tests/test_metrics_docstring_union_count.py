@@ -40,9 +40,9 @@ SUBMODULES = [
 
 DUNDERS = {"__version__", "__canonical_name__", "__alias__"}
 
-_UNION_SIZE = 76
-_UNDEDUPLICATED_SUM = 77
-_PACKAGE_ALL_SIZE = 79
+_UNION_SIZE = 77
+_UNDEDUPLICATED_SUM = 78
+_PACKAGE_ALL_SIZE = 80
 
 _COMMENT = re.compile(r"public surface at the (\d+)-name union")
 
@@ -62,26 +62,26 @@ def test_submodule_list_matches_the_package() -> None:
     """The spec calls these "the 13 submodules"; a 14th must not slip in.
 
     `SUBMODULES` is hard-coded, so without this a new module carrying public
-    symbols would be invisible here and the union would still report 76 --
+    symbols would be invisible here and the union would still report 77 --
     the very number `_UR_WINDOW_STEPS`'s privacy justification rests on.
     """
     discovered = sorted(m.name for m in pkgutil.iter_modules(decompmoe.__path__))
     assert discovered == sorted(SUBMODULES)
 
 
-def test_de_duplicated_union_size_is_76() -> None:
-    """Spec req-1: "that union is exactly 76 names"."""
+def test_de_duplicated_union_size_is_77() -> None:
+    """Spec req-1: "that union is exactly 77 names"."""
     assert len(_union(_per_module_all())) == _UNION_SIZE
 
 
-def test_un_deduplicated_per_module_sum_is_77() -> None:
-    """Spec req-1: summing the 13 counts without de-duplication yields 77."""
+def test_un_deduplicated_per_module_sum_is_78() -> None:
+    """Spec req-1: summing the 13 counts without de-duplication yields 78."""
     per_module = _per_module_all()
     assert sum(len(symbols) for symbols in per_module.values()) == _UNDEDUPLICATED_SUM
 
 
 def test_package_dunder_count_is_three() -> None:
-    """The 3 package dunders are what turn 76 into 79; pin them by name."""
+    """The 3 package dunders are what turn 77 into 80; pin them by name."""
     assert set(decompmoe.__all__) >= DUNDERS
 
 
@@ -91,7 +91,7 @@ def test_package_all_is_union_plus_dunders() -> None:
 
 
 def test_only_collision_is_flops_per_token() -> None:
-    """The single cross-module collision is what makes 77 != 76."""
+    """The single cross-module collision is what makes 78 != 77."""
     per_module = _per_module_all()
     seen: set[str] = set()
     collisions = {
