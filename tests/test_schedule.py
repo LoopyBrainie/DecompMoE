@@ -69,15 +69,13 @@ def test_phase1_freeze_router() -> None:
 
 
 def test_phase2_freeze_experts() -> None:
-    """Phase 2 freezes gradient channel for (c_i, gamma), not experts.
+    """Phase 2 helper freezes (c_i, gamma); full matrix freezes Expert FFN.
 
-    Spec (wayfinder Req 14 + change specify-phase-lifecycle-and-param-groups):
-    Phase 2 unfreezes proj_W_K/proj_W_V/proj_b so they train under the
-    driver-channel EMA at α=0.95; c_i, gamma stay gradient-channel frozen.
-    The previous (incorrect) implementation froze the experts W_g/W_u/W_d,
-    which violated the dual-channel architecture contract, and its
-    display-name literals beta_i/W_K/W_V/b did not match the canonical
-    code parameter names.
+    Spec (wayfinder Req 14 full-model freeze matrix): `phase_step_frozen_names(2)`
+    returns only the routing-chain gradient-channel frozen set {"c_i", "gamma"};
+    the training loop separately freezes Expert FFN (W_g, W_u, W_d) and backbone
+    under the Req 14 matrix. proj_W_K/proj_W_V/proj_b are unfrozen in Phase 2
+    and train under driver-channel EMA at α=0.95.
     """
     assert schedule.phase_step_frozen_names(2) == {"c_i", "gamma"}
 
