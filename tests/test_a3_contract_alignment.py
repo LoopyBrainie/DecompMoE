@@ -9,8 +9,9 @@ discipline per `governance` req-gov-1:
   adds a `rel` term": on the installed pytest 9.1.1 `abs` short-circuits
   `ApproxScalar.tolerance`, so `abs=0` happens to be zero tolerance. The rule
   stands because `pytest.approx` is a tolerance-admitting comparison and
-  `pyproject.toml` pins no pytest version -- see `governance` req-gov-1
-  obligation 1, whose original derivation was measured and corrected.
+  `pyproject.toml` pins pytest 9.1.1 in its dev dependency group -- see
+  `governance` req-gov-1 obligation 1, whose original derivation was
+  measured and corrected.
 * float closed forms use `pytest.approx(..., abs=...)`.
 * every failure message on a numeric assertion embeds the actual value.
 """
