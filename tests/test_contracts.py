@@ -45,6 +45,14 @@ def test_router_contract_signatures() -> None:
     assert "route" in members, (
         f"GeometricRouter must declare route(x, logits) -> Tensor (got {members})"
     )
+    extract_sig = inspect.signature(contracts.GeometricRouter.extract_C)
+    assert list(extract_sig.parameters) == ["self", "K", "V"], (
+        f"actual={list(extract_sig.parameters)!r}"
+    )
+    route_sig = inspect.signature(contracts.GeometricRouter.route)
+    assert list(route_sig.parameters) == ["self", "x", "logits"], (
+        f"actual={list(route_sig.parameters)!r}"
+    )
 
 
 def test_router_protocol_origin() -> None:
@@ -87,9 +95,13 @@ def test_territory_holder_signatures() -> None:
 
 
 def test_block_adapter_signatures() -> None:
-    """BlockAdapter must declare forward_residual."""
+    """BlockAdapter must declare forward_residual(x, K, V)."""
     members = _declared_members(contracts.BlockAdapter)
     assert "forward_residual" in members
+    sig = inspect.signature(contracts.BlockAdapter.forward_residual)
+    assert list(sig.parameters) == ["self", "x", "K", "V"], (
+        f"actual={list(sig.parameters)!r}"
+    )
 
 
 # ---------------------------------------------------------------------------

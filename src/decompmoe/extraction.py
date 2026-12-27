@@ -6,6 +6,11 @@ Phase 4 projected SGD).
 
 `extract_C` is the per-frame, stateless signature of the geometric routing
 chain (Req 17): `(K, V) → C ∈ R^{B × N × d_c}`, no KV-cache side effect.
+`K` is the post-RoPE key tensor (the value stored in the Llama KV Cache) in
+training, Prefill and Decode alike (Req 5 / Req 16 / Req 17). `extract_C` is
+fully differentiable in `(K, V)` and never detaches them internally; the
+detach boundary for router losses belongs to the routing entry
+(`BlockAdapter.forward_residual(x, K, V)`; Req 6).
 
 `CentroidDriver` exposes the four-phase centroid update rule (k-means →
 0.90 → 0.95 → 0.99 → projected SGD).
@@ -53,8 +58,13 @@ def extract_C(
     previous `W_K` / `W_V` / `b` spelling made a keyword call written to the
     spec raise `TypeError`.
 
+    Frame: `K` is the **post-RoPE** key tensor (as stored in the KV Cache) in
+    training, Prefill and Decode (Req 5 / Req 16 / Req 17).
+
     Differentiability: every step contributes a finite gradient; no
     Straight-Through Estimator is inserted between `z` and `C` (Req 6).
+    `extract_C` MUST NOT detach `K` or `V`; the router-entry detach boundary
+    lives in `BlockAdapter.forward_residual(x, K, V)`.
     """
     z = (
         torch.einsum("bhnd,hde->bhne", K, proj_W_K)

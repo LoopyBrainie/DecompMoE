@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import math
 import re
+import subprocess
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -27,18 +29,54 @@ _ROOT = Path(__file__).resolve().parents[1]
 _SKELETON = _ROOT / "openspec" / "specs" / "decompmoe-skeleton" / "spec.md"
 _MAP = _ROOT / "wayfinder" / "map.md"
 _CHANGE = "2026-12-23-fix-spec-metadata-and-cross-spec-consistency"
-_DELTAS = (
-    _ROOT / "openspec" / "changes" / _CHANGE / "specs" / "decompmoe-skeleton" / "spec.md",
-    _ROOT
-    / "openspec"
-    / "changes"
-    / "archive"
-    / _CHANGE
-    / "specs"
-    / "decompmoe-skeleton"
-    / "spec.md",
-)
 _ANCHOR = re.compile(r'^<a id="[^"]+"></a>$')
+
+
+@cache
+def _last_commit_ts(relative_path: str) -> int:
+    """Unix time of the last commit touching a file; a huge value if untracked."""
+    out = subprocess.run(
+        ["git", "log", "-1", "--format=%ct", "--", relative_path],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    text = out.stdout.strip()
+    return int(text) if text.isdigit() else 1 << 62
+
+
+def _delta_paths(capability: str) -> list[Path]:
+    """Every delta for `capability`, newest first by last-commit chronology.
+
+    The newest delta that carries a heading governs it: a Requirement edited
+    by a newer change (open or archived) is no longer governed by the delta
+    of the older change that first introduced it.
+    """
+    changes = _ROOT / "openspec" / "changes"
+    roots = [
+        p for p in changes.iterdir() if p.is_dir() and p.name != "archive"
+    ] + [p for p in (changes / "archive").iterdir() if p.is_dir()]
+    candidates = [
+        root / "specs" / capability / "spec.md"
+        for root in sorted(roots, key=lambda path: path.name, reverse=True)
+    ]
+    present = [path for path in candidates if path.exists()]
+    return sorted(
+        present,
+        key=lambda path: (
+            _last_commit_ts(str(path.relative_to(_ROOT))),
+            path.name,
+        ),
+        reverse=True,
+    )
+
+
+def _delta_for(capability: str, heading: str) -> Path | None:
+    for path in _delta_paths(capability):
+        if heading in path.read_text(encoding="utf-8").split("\n"):
+            return path
+    return None
 
 _REQ22 = "### Requirement: Eight Metrics And Classification — CG Type Guard"
 _REQ23 = (
@@ -73,12 +111,14 @@ def _cut(text: str, heading: str) -> str:
 
 
 def test_change_delta_matches_live_spec_for_the_edited_requirements() -> None:
-    """The change's delta (open or archived) carries the same text the live spec ships."""
-    delta_path = next((path for path in _DELTAS if path.exists()), None)
-    assert delta_path is not None, f"actual=no delta found in {_DELTAS!r}"
-    delta = delta_path.read_text(encoding="utf-8")
+    """The newest delta touching each tracked Requirement equals the live spec."""
     live = _SKELETON.read_text(encoding="utf-8")
     for heading in (_REQ3, _REQ11, _REQ22, _REQ23):
+        delta_path = _delta_for("decompmoe-skeleton", heading)
+        assert delta_path is not None, (
+            f"actual=no delta found for {heading!r} under openspec/changes"
+        )
+        delta = delta_path.read_text(encoding="utf-8")
         assert _cut(delta, heading) == _cut(live, heading), (
             f"actual=delta/live disagree about {heading!r} in {delta_path.name}"
         )

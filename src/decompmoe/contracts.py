@@ -41,13 +41,25 @@ class GeometricRouter(Protocol):
 
     NOTE: `kv_cache_c` is intentionally absent — `C_t^l` lives only in
     SRAM / registers during Decode (Req 16).
+
+    Gradient isolation boundary (`wayfinder` `#req-6`): `extract_C` is a pure,
+    fully-differentiable function and MUST NOT detach `K` or `V`; the routing
+    entry (`BlockAdapter.forward_residual(x, K, V)` / the chain invocation)
+    passes `K.detach(), V.detach()` so router losses never back-propagate
+    into the attention subsystem. Sparse dispatch skips experts with no
+    assigned tokens (`grad is None`; no empty-shard dispatch, `#req-8`).
     """
 
     def extract_C(self, K: Tensor, V: Tensor) -> Tensor:
         """Stateless per-frame C extraction from (K, V).
 
-        K, V: shape `[B, H_kv, N, d_k]`. Return: shape `[B, N, d_c]` on the
-        unit sphere. No state is retained between calls (Req 17).
+        K:  shape `[B, H_kv, N, d_k]`, the **post-RoPE** key tensor (the value
+            stored in the Llama KV Cache, identical in training / Prefill /
+            Decode per `#req-5` / `#req-16` / `#req-17`).
+        V:  shape `[B, H_kv, N, d_k]`, the attention value tensor.
+        Return: shape `[B, N, d_c]` on the unit sphere. No state is retained
+        between calls (Req 17). The function is fully differentiable in
+        `(K, V)` and MUST NOT call `.detach()` on them (`#req-6`).
         """
         ...
 
@@ -100,9 +112,18 @@ class BlockAdapter(Protocol):
     """The Post-FFN adapter that consumes attention output and emits the
     routing chain's residual-stream add."""
 
-    def forward_residual(self, x: Tensor) -> Tensor:
-        """Apply the geometric routing chain and return its residual add."""
-        ...
+    def forward_residual(self, x: Tensor, K: Tensor, V: Tensor) -> Tensor:
+        """Apply the geometric routing chain and return its residual add.
+
+        Pre-Norm topology (`#req-3` / `#req-8`): `x` is the residual stream
+        `h` at the mount point; the expert input is `m = Norm(h)` with `Norm`
+        the mount-point RMSNorm (`ffn_norm` in the replace topology, or an
+        independent `moe_norm` after a Dense FFN), and the return value is
+        `x_out = h + Σ p_i · Expert_i(m)`. `K` is the post-RoPE key and `V`
+        the value; this routing entry detaches both (`K.detach(), V.detach()`)
+        before invoking `extract_C` so router losses never reach attention
+        (`#req-6`), and skips experts with no assigned tokens (`#req-8`).
+        """
 
 
 __all__ = [

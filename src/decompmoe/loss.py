@@ -13,6 +13,13 @@ Closed-form spec contract (wayfinder Req 12 + archived
       and be BLOCKED through f_i.detach()
     - L_sep = (‖CᵀC‖_F² − N_e) / (N_e · (N_e − 1))  (canonical Frobenius)
     - λ(t): phase 1–2 = 0, phase 3 = cosine ramp 0 → 0.001, phase 4 = 0.001
+
+Gradient accumulation (wayfinder Req 12): under accumulation over G
+micro-batches, f_i and P_i are global-batch statistics
+`f̄_i = (1/G) Σ_b f_i^b`, `P̄_i = (1/G) Σ_b P_i^b`; per-micro-batch averaging
+is forbidden (it differs by `N_e Σ_i Cov_b(f_i, P_i)`). Multi-layer
+aggregation is the arithmetic mean over layers, `(1/L) Σ_l`, not a sum
+(the `L = 4` sum would multiply the effective auxiliary weight by 4×).
 """
 from __future__ import annotations
 
@@ -20,12 +27,10 @@ import dataclasses
 import math
 from typing import Final
 
-import torch
 import torch.nn.functional as F
 from torch import Tensor
 
 from decompmoe.schedule import _DEFAULT_TOTAL, phase_boundaries
-
 
 ALPHA: Final[float] = 0.01
 LAMBDA_MAX: Final[float] = 0.001
@@ -53,6 +58,16 @@ def compute_L_sep(c_centroids: Tensor) -> Tensor:
     N_e = G.shape[0]
     fro_sq = (G * G).sum()
     return (fro_sq - N_e) / (N_e * (N_e - 1))
+
+
+def _mean_over_layers(per_layer: Tensor) -> Tensor:
+    """Arithmetic mean over layers (wayfinder Req 12; summing is forbidden).
+
+    `per_layer` has shape `(L, ...)`; the reduction is over the layer axis 0.
+    At `L = 4` a cross-layer sum would multiply the effective `α` / `λ(t)`
+    auxiliary weight by 4× relative to this mean.
+    """
+    return per_layer.mean(dim=0)
 
 
 def _lambda_at(phase: int, step: int, total_steps: int = _DEFAULT_TOTAL) -> float:

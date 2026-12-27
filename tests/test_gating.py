@@ -1,8 +1,9 @@
 """Tests for `decompmoe.gating`: top-k mask + local softmax.
 
 ST-07 / Req 8 — k=2 sparse mask with −∞ sentinel; local softmax over the
-top-k active set only. Forward: `x_out = x + Σ p_i · Expert_i(x)` is the
-ONLY routing equation (grep test).
+top-k active set only. Forward (Pre-Norm mount, Req 3 / Req 8):
+`m = Norm(h)`, `x_out = h + Σ p_i · Expert_i(m)` is the ONLY routing equation
+(numerical compositional guard in `test_forward_formula_strictness`).
 """
 
 from __future__ import annotations
@@ -106,9 +107,10 @@ def test_forward_formula_strictness() -> None:
     """Real-routing path: compose MUST use gating functions; verify against
     an independently-derived closed form (NOT a re-implementation).
 
-    Spec Req 31 "Forward Formula Numerical Verification": given stub
-    experts[i](x) = E_i (fixed per expert), the routing layer's x_out must
-    equal x + Σ_{i ∈ I_k} p_i · E_i within abs=1e-6. This test exercises
+    Spec Req 31 "Forward Formula Numerical Verification": with the Pre-Norm
+    mount `m = Norm(h)`, given stub experts that absorb `Expert_i(m) = E_i`
+    (fixed per expert), the routing layer's x_out must equal
+    h + Σ_{i ∈ I_k} p_i · E_i within abs=1e-6. This test exercises
     the actual `gating.topk_mask_with_neg_inf` + `gating.local_softmax`
     path and compares against an INDEPENDENT derivation of the closed form
     (using `torch.softmax` and `topk` directly, NOT `gating.local_softmax`).

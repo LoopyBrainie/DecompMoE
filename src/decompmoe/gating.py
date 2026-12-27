@@ -6,9 +6,13 @@ This module materializes the routing chain's gating function:
     2. `local_softmax(masked_logits)`: exponentiate over the non-(-inf) entries
        only; normalize so Σ p_i = 1 over the active set.
 
-The forward equation is:
-    x_out = x + Σ_{i ∈ I_k} p_i · Expert_i(x)
-which is the ONLY routing equation in this module (asserted by grep test).
+The forward equation (Pre-Norm mount, Req 3 / Req 8) is:
+    m = Norm(h)
+    x_out = h + Σ_{i ∈ I_k} p_i · Expert_i(m)
+which is the ONLY routing equation in this module (numerical compositional
+guard in `tests/test_gating.py::test_forward_formula_strictness`).
+Sparse dispatch skips experts with no assigned tokens (`grad is None`); an
+empty shard is never dispatched (wayfinder Req 8).
 """
 from __future__ import annotations
 
@@ -55,9 +59,11 @@ def local_softmax(masked_logits: Tensor) -> Tensor:
     return exp_logits / denom
 
 
-# The single canonical routing equation (asserted by `test_forward_formula_strictness`):
+# The single canonical routing equation (numerical compositional guard in
+# `tests/test_gating.py::test_forward_formula_strictness`):
 #
-#     x_out = x + Σ_{i ∈ I_k} p_i · Expert_i(x)
+#     m = Norm(h)
+#     x_out = h + Σ_{i ∈ I_k} p_i · Expert_i(m)
 #
 # The actual routing computation lives in `experts.py` and downstream
 # `GeometricRouter.route()` implementations; this module only emits `p`.

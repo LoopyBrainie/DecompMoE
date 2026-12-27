@@ -3,6 +3,12 @@
 Standard training step:
     STEP_ORDER = ('backward', 'clip_grad_norm', 'optimizer_step', 'l2_norm')
 
+STEP_ORDER describes ONE optimizer step: under gradient accumulation over G
+micro-batches, `backward` spans all G micro-batch backward passes while
+`clip_grad_norm`, `optimizer.step()`, `L2_norm(c_i)` and the EMA updates each
+execute once per optimizer step (wayfinder Req 13). Per-micro-batch EMA is
+forbidden: at G = 32 it collapses the Phase 3 `0.99` inertia to `0.99**32`.
+
 Five safeguards (A6a-2):
     1. Global gradient clipping at threshold 1.0.
     2. NaN detection & escalation ladder (1 → skip, 3 → div_lr_10, 10 → halt).
