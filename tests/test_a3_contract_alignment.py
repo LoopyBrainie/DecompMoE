@@ -213,29 +213,34 @@ def test_phase_boundaries_at_100k_reproduce_the_legacy_constant() -> None:
     )
 
 
-def test_lambda_at_100k_schedule_is_unchanged() -> None:
-    """AC-44: the λ(t) closed form at the default budget."""
-    assert loss._lambda_at(3, 26_000) == pytest.approx(0.0, abs=1e-12), (
-        f"actual={loss._lambda_at(3, 26_000)}"
+def test_lambda_at_100k_schedule_is_phase4_ramp() -> None:
+    """AC-44: the λ(t) closed form at the default budget is the Phase-4 ramp."""
+    assert loss._lambda_at(3, 41_000) == pytest.approx(0.0, abs=1e-12), (
+        f"actual={loss._lambda_at(3, 41_000)}"
     )
-    mid = loss._lambda_at(3, 41_000)
+    start = loss._lambda_at(4, 56_000)
+    assert start == pytest.approx(0.0, abs=1e-12), f"actual={start}"
+    mid = loss._lambda_at(4, 60_400)
     assert mid == pytest.approx(loss.LAMBDA_MAX / 2, abs=1e-12), f"actual={mid}"
-    end = loss._lambda_at(3, 56_000)
-    assert end == pytest.approx(loss.LAMBDA_MAX, abs=1e-9), f"actual={end}"
+    end = loss._lambda_at(4, 64_800)
+    assert end == pytest.approx(loss.LAMBDA_MAX, abs=1e-12), f"actual={end}"
+    tail = loss._lambda_at(4, 100_000)
+    assert tail == pytest.approx(loss.LAMBDA_MAX, abs=1e-12), f"actual={tail}"
 
 
 def test_lambda_at_rescales_with_total_steps() -> None:
-    """AC-44: a 50K run must ramp over the 50K window, not the 100K one."""
+    """AC-44: a 50K run ramps over the 50K Phase-4 window, not the 100K one."""
     half = 50_000
-    # Same relative position in the Phase-3 window -> same lambda.
-    assert loss._lambda_at(3, 13_000, total_steps=half) == pytest.approx(0.0, abs=1e-12), (
-        f"actual={loss._lambda_at(3, 13_000, total_steps=half)}"
+    assert loss._lambda_at(4, 28_000, total_steps=half) == pytest.approx(0.0, abs=1e-12), (
+        f"actual={loss._lambda_at(4, 28_000, total_steps=half)}"
     )
-    mid = loss._lambda_at(3, 20_500, total_steps=half)
+    mid = loss._lambda_at(4, 30_200, total_steps=half)
     assert mid == pytest.approx(loss.LAMBDA_MAX / 2, abs=1e-12), f"actual={mid}"
+    end = loss._lambda_at(4, 32_400, total_steps=half)
+    assert end == pytest.approx(loss.LAMBDA_MAX, abs=1e-12), f"actual={end}"
     # And it must DIFFER from the un-rescaled 100K reading at the same step.
-    half_at_step = loss._lambda_at(3, 20_500, total_steps=half)
-    full_at_step = loss._lambda_at(3, 20_500)
+    half_at_step = loss._lambda_at(4, 30_200, total_steps=half)
+    full_at_step = loss._lambda_at(4, 30_200)
     assert half_at_step != full_at_step, (
         f"actual=total_steps had no effect on the lambda schedule "
         f"(half={half_at_step!r} full={full_at_step!r})"

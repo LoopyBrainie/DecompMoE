@@ -12,7 +12,8 @@ Closed-form spec contract (wayfinder Req 12 + archived
       gradient MUST flow through P_i (back into logit → (C, c_i, β))
       and be BLOCKED through f_i.detach()
     - L_sep = (‖CᵀC‖_F² − N_e) / (N_e · (N_e − 1))  (canonical Frobenius)
-    - λ(t): phase 1–2 = 0, phase 3 = cosine ramp 0 → 0.001, phase 4 = 0.001
+    - λ(t): phases 0–3 = 0; phase 4 = cosine ramp 0 → 0.001 over the first
+      `r_ramp = 0.20` fraction of Phase 4, then 0.001 fixed
 
 Gradient accumulation (wayfinder Req 12): under accumulation over G
 micro-batches, f_i and P_i are global-batch statistics
@@ -41,6 +42,7 @@ from decompmoe.schedule import _DEFAULT_TOTAL, phase_boundaries
 
 ALPHA: Final[float] = 0.01
 LAMBDA_MAX: Final[float] = 0.001
+_LAMBDA_RAMP_FRACTION: Final[float] = 0.20
 
 
 @dataclasses.dataclass
@@ -80,21 +82,27 @@ def _mean_over_layers(per_layer: Tensor) -> Tensor:
 def _lambda_at(phase: int, step: int, total_steps: int = _DEFAULT_TOTAL) -> float:
     """Staged λ(t) schedule (Req 12).
 
-    `total_steps` is honoured the same way `schedule.phase_id` and
-    `schedule.phase_beta_max` honour it, so a non-100K run does not ramp λ over
-    the 100K window while every other consumer rescales.
+    Phases 0–3 return 0.0: `c_i.requires_grad` is False there and the
+    separation term has no trainable-parameter gradient path. Phase 4 ramps
+    from 0 to LAMBDA_MAX over the first `_LAMBDA_RAMP_FRACTION` of the
+    Phase-4 window and then holds LAMBDA_MAX. `total_steps` is honoured the
+    same way `schedule.phase_id` and `schedule.phase_beta_max` honour it, so a
+    non-100K run does not ramp λ over the 100K window while every other
+    consumer rescales.
     """
-    if phase in (1, 2):
+    if phase != 4:
         return 0.0
-    if phase == 3:
-        bounds = phase_boundaries(total_steps)
-        t_start = bounds[2]
-        t_end = bounds[3]
-        progress = max(0.0, min(1.0, (step - t_start) / (t_end - t_start)))
-        return 0.5 * (1.0 - math.cos(math.pi * progress)) * LAMBDA_MAX
-    if phase == 4:
-        return LAMBDA_MAX
-    return 0.0
+    if total_steps < 2:
+        raise ValueError(
+            f"_lambda_at: total_steps={total_steps} must be >= 2 to define a "
+            "positive Phase-4 window"
+        )
+    bounds = phase_boundaries(total_steps)
+    t_start = bounds[3]
+    t_end = bounds[4]
+    ramp_steps = _LAMBDA_RAMP_FRACTION * (t_end - t_start)
+    progress = max(0.0, min(1.0, (step - t_start) / ramp_steps))
+    return 0.5 * (1.0 - math.cos(math.pi * progress)) * LAMBDA_MAX
 
 
 def L_total(

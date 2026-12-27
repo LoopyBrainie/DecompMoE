@@ -79,10 +79,10 @@ def test_sigma_saturates_to_one_at_first_float_above_53_ln2() -> None:
 
 
 def test_lambda_closed_form_matches_implementation() -> None:
-    """`λ(step) = 0.5·(1 − cos(π·(step − 26_000)/30_000))·0.001` in Phase 3."""
-    for step in (26_000, 41_000, 55_999):
-        want = 0.5 * (1.0 - math.cos(math.pi * (step - 26_000) / 30_000)) * 0.001
-        got = loss._lambda_at(3, step)
+    """`λ(step) = 0.5·(1 − cos(π·(step − 56_000)/8_800))·0.001` in Phase 4."""
+    for step in (56_000, 60_400, 64_800):
+        want = 0.5 * (1.0 - math.cos(math.pi * (step - 56_000) / 8_800)) * 0.001
+        got = loss._lambda_at(4, step)
         assert got == pytest.approx(want, abs=1e-15), f"actual={got!r} want={want!r}"
 
 

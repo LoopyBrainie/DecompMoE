@@ -140,8 +140,8 @@ def test_lb_uses_detached_fractions() -> None:
     )
 
 
-def test_lambda_zero_phase_1_2() -> None:
-    """For phase ∈ {1, 2}, λ(t) == 0 ⇒ L_sep contribution is 0."""
+def test_lambda_zero_phases_0_through_3() -> None:
+    """For phase ∈ {0, 1, 2, 3}, λ(t) == 0 ⇒ L_sep contribution is 0."""
     torch.manual_seed(0)
     B, N, V, N_e = 2, 4, 100, 16
     task_logits = torch.randn(B, N, V)
@@ -149,39 +149,88 @@ def test_lambda_zero_phase_1_2() -> None:
     f = torch.softmax(torch.randn(B, N, N_e), dim=-1)
     p = torch.softmax(torch.randn(B, N, N_e), dim=-1)
     c = torch.nn.functional.normalize(torch.randn(N_e, 16), dim=-1)
-    for phase in (1, 2):
+    for phase, step in ((0, 0), (1, 1_000), (2, 6_000), (3, 41_000)):
         parts = loss_mod.L_total(
-            task_logits, targets, f, p, c, phase=phase, step=phase * 5_000
+            task_logits, targets, f, p, c, phase=phase, step=step
+        )
+        assert parts.L_sep_raw.item() > 0.0, (
+            f"witness degenerate: L_sep_raw={parts.L_sep_raw.item()} must be > 0"
         )
         assert parts.L_sep.item() == pytest.approx(0.0, abs=1e-12), (
             f"actual={parts.L_sep.item()}; phase {phase} should have λ=0 ⇒ L_sep=0"
         )
 
 
-def test_lambda_cosine_ramp_phase_3() -> None:
-    """Phase-3 λ(t) cosine ramp pinned at 3 exact step values.
+def test_lambda_zero_at_former_phase3_ramp_steps() -> None:
+    """All former Phase-3 ramp steps have λ == 0 after the relocation."""
+    for step in (26_000, 41_000, 55_999):
+        assert loss_mod._lambda_at(3, step) == pytest.approx(0.0, abs=1e-12), (
+            f"actual={loss_mod._lambda_at(3, step)}; step={step}"
+        )
 
-    Spec: skeleton "Loss Composition With Staged Lambda", Scenario
-    "Lambda cosine ramp endpoints in phase 3": λ(26_000) == 0.0,
-    λ(41_000) ≈ 5e-4, λ(55_999) ≈ 0.001. λ(t) is verified directly against
-    the cosine closed form, so no L_sep_raw reference scaling is needed.
+
+def test_lambda_phase4_clamps_outside_window() -> None:
+    """Phase-4 u is clamped below the start and above the total budget."""
+    assert loss_mod._lambda_at(4, 0) == pytest.approx(0.0, abs=1e-12)
+    assert loss_mod._lambda_at(4, 55_999) == pytest.approx(0.0, abs=1e-12)
+    assert loss_mod._lambda_at(4, 100_001) == pytest.approx(0.001, abs=1e-12)
+
+
+def test_lambda_at_rejects_degenerate_total_steps() -> None:
+    """A total_steps < 2 has no positive Phase-4 window and raises ValueError."""
+    for total_steps in (-10, -1, 0, 1):
+        with pytest.raises(ValueError, match="_lambda_at"):
+            loss_mod._lambda_at(4, 0, total_steps=total_steps)
+
+
+def test_lambda_cosine_ramp_phase_4() -> None:
+    """Phase-4 λ(t) cosine ramp pinned at its endpoints and midpoint.
+
+    At the 100K default: Phase-4 starts at 56_000, T_P4 = 44_000, and the
+    20% ramp ends at 56_000 + 0.20 * 44_000 = 64_800 (midpoint 60_400).
     """
-    lam_start = loss_mod._lambda_at(3, 26_000)
-    lam_mid = loss_mod._lambda_at(3, 41_000)
-    lam_end = loss_mod._lambda_at(3, 55_999)
+    lam_start = loss_mod._lambda_at(4, 56_000)
+    lam_mid = loss_mod._lambda_at(4, 60_400)
+    lam_end = loss_mod._lambda_at(4, 64_800)
+    lam_tail = loss_mod._lambda_at(4, 100_000)
     assert lam_start == pytest.approx(0.0, abs=1e-12), (
-        f"actual={lam_start}; λ(26_000) should be 0 at the phase-3 ramp start"
+        f"actual={lam_start}; λ(56_000) should be 0 at the phase-4 ramp start"
     )
-    assert lam_mid == pytest.approx(5e-4, abs=1e-6), (
-        f"actual={lam_mid}; λ(41_000) expected 5e-4"
+    assert lam_mid == pytest.approx(5e-4, abs=1e-12), (
+        f"actual={lam_mid}; λ(60_400) expected 5e-4"
     )
-    assert lam_end == pytest.approx(0.001, abs=1e-6), (
-        f"actual={lam_end}; λ(55_999) expected 0.001"
+    assert lam_end == pytest.approx(0.001, abs=1e-12), (
+        f"actual={lam_end}; λ(64_800) expected 0.001"
+    )
+    assert lam_tail == pytest.approx(0.001, abs=1e-12), (
+        f"actual={lam_tail}; λ(100_000) expected 0.001"
     )
 
 
-def test_lambda_fixed_phase_4() -> None:
-    """For phase == 4, λ(t) == 0.001 fixed across step."""
+def test_lambda_ramp_rescales_with_total_steps() -> None:
+    """A 50K run ramps over the 50K Phase-4 window, not the 100K window.
+
+    phase_boundaries(50_000) = (500, 3_000, 13_000, 28_000, 50_000);
+    T_P4 = 22_000 and the 20% ramp ends at 28_000 + 4_400 = 32_400
+    (midpoint 30_200).
+    """
+    half = 50_000
+    assert loss_mod._lambda_at(4, 28_000, total_steps=half) == pytest.approx(
+        0.0, abs=1e-12
+    )
+    assert loss_mod._lambda_at(4, 30_200, total_steps=half) == pytest.approx(
+        5e-4, abs=1e-12
+    )
+    assert loss_mod._lambda_at(4, 32_400, total_steps=half) == pytest.approx(
+        0.001, abs=1e-12
+    )
+    assert loss_mod._lambda_at(4, 30_200, total_steps=half) != loss_mod._lambda_at(
+        4, 30_200
+    )
+
+
+def test_lambda_fixed_in_phase_4() -> None:
+    """For phase == 4 after the ramp (step ≥ 64_800), λ(t) == 0.001."""
     torch.manual_seed(0)
     B, N, V, N_e = 2, 4, 100, 16
     task_logits = torch.randn(B, N, V)
@@ -189,15 +238,19 @@ def test_lambda_fixed_phase_4() -> None:
     f = torch.softmax(torch.randn(B, N, N_e), dim=-1)
     p = torch.softmax(torch.randn(B, N, N_e), dim=-1)
     c = torch.nn.functional.normalize(torch.randn(N_e, 16), dim=-1)
-    parts1 = loss_mod.L_total(task_logits, targets, f, p, c, phase=4, step=56_000)
+    parts1 = loss_mod.L_total(task_logits, targets, f, p, c, phase=4, step=64_800)
     parts2 = loss_mod.L_total(task_logits, targets, f, p, c, phase=4, step=100_000)
-    assert torch.allclose(parts1.L_sep, 0.001 * parts1.L_sep_raw, atol=1e-6, rtol=0.0), (
-        f"actual={parts1.L_sep.item()} vs 0.001 * L_sep_raw="
-        f"{parts1.L_sep_raw.item()} at step 56_000"
+    assert parts1.L_sep_raw.item() > 0.0
+    assert parts2.L_sep_raw.item() > 0.0
+    got1 = parts1.L_sep.item()
+    got2 = parts2.L_sep.item()
+    want1 = 0.001 * parts1.L_sep_raw.item()
+    want2 = 0.001 * parts2.L_sep_raw.item()
+    assert got1 == pytest.approx(want1, abs=1e-9), (
+        f"actual={got1} vs 0.001 * L_sep_raw={want1} at step 64_800"
     )
-    assert torch.allclose(parts2.L_sep, 0.001 * parts2.L_sep_raw, atol=1e-6, rtol=0.0), (
-        f"actual={parts2.L_sep.item()} vs 0.001 * L_sep_raw="
-        f"{parts2.L_sep_raw.item()} at step 100_000"
+    assert got2 == pytest.approx(want2, abs=1e-9), (
+        f"actual={got2} vs 0.001 * L_sep_raw={want2} at step 100_000"
     )
 
 
@@ -208,7 +261,7 @@ def test_sep_raw_wired_into_l_total() -> None:
     `L_total = L_CE + α·L_lb + λ(t)·L_sep`.
 
     Wiring guard: the closed forms above are only reachable by calling
-    `compute_L_sep` directly, and `test_lambda_fixed_phase_4` compares
+    `compute_L_sep` directly, and `test_lambda_fixed_in_phase_4` compares
     `L_sep` against `L_sep_raw` *from the same `LossParts`* — so both stay
     self-consistent even if the call site were rewired to a stub (e.g.
     `L_sep_raw = torch.zeros(())`) or if `L_total` dropped the separation
@@ -224,7 +277,7 @@ def test_sep_raw_wired_into_l_total() -> None:
     p = torch.softmax(torch.randn(B, N, N_e), dim=-1)
     c = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
 
-    parts = loss_mod.L_total(task_logits, targets, f, p, c, phase=4, step=56_000)
+    parts = loss_mod.L_total(task_logits, targets, f, p, c, phase=4, step=60_400)
 
     # Independent re-derivation of the spec closed form (NOT compute_L_sep).
     G = c @ c.T
@@ -237,7 +290,7 @@ def test_sep_raw_wired_into_l_total() -> None:
         f"L_sep closed form {expected_sep_raw} re-derived from c"
     )
 
-    lam = loss_mod._lambda_at(4, 56_000)
+    lam = loss_mod._lambda_at(4, 60_400)
     assert parts.L_sep.item() == pytest.approx(lam * expected_sep_raw, abs=1e-9), (
         f"actual={parts.L_sep.item()}; expected λ={lam} * L_sep_raw="
         f"{expected_sep_raw}"
@@ -248,6 +301,45 @@ def test_sep_raw_wired_into_l_total() -> None:
         f"actual={parts.L_total.item()}; L_total must equal "
         f"L_CE({parts.L_CE.item()}) + L_lb({parts.L_lb.item()}) + "
         f"L_sep({parts.L_sep.item()})"
+    )
+
+
+def test_phase4_l_sep_gradient_path() -> None:
+    """In Phase 4, λ > 0 and c_centroids.requires_grad=True give a live gradient.
+
+    Uses a generic non-orthogonal centroid matrix so L_sep (and its derivative)
+    is non-zero; Phase 3 at the former ramp midpoint has λ == 0 and therefore
+    contributes no L_sep gradient.
+    """
+    torch.manual_seed(7)
+    B, N, V = 2, 4, 100
+    N_e, d_c = 8, 4
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    f = torch.softmax(torch.randn(B, N, N_e), dim=-1)
+    p = torch.softmax(torch.randn(B, N, N_e), dim=-1)
+    c = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1).detach().clone()
+    c.requires_grad_(True)
+
+    parts = loss_mod.L_total(task_logits, targets, f, p, c, phase=4, step=60_400)
+    lam = loss_mod._lambda_at(4, 60_400)
+    assert lam == pytest.approx(5e-4, abs=1e-12)
+    assert parts.L_sep.item() == pytest.approx(
+        lam * parts.L_sep_raw.item(), abs=1e-9
+    )
+    grad = torch.autograd.grad(parts.L_sep, c, allow_unused=True)[0]
+    assert grad is not None, "Phase-4 L_sep must be connected to c_centroids"
+    assert torch.isfinite(grad).all(), f"non-finite gradient: {grad}"
+    assert float(grad.norm().item()) > 0.0, (
+        "generic non-orthogonal centroids must yield a non-zero Phase-4 L_sep gradient"
+    )
+
+    c3 = c.detach().clone().requires_grad_(True)
+    parts3 = loss_mod.L_total(task_logits, targets, f, p, c3, phase=3, step=41_000)
+    assert parts3.L_sep.item() == pytest.approx(0.0, abs=1e-12)
+    grad3 = torch.autograd.grad(parts3.L_sep, c3, allow_unused=True)[0]
+    assert grad3 is None or float(grad3.abs().max().item()) == 0.0, (
+        f"actual grad3={grad3}; Phase-3 λ=0 must contribute zero L_sep gradient"
     )
 
 
