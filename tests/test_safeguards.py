@@ -1,6 +1,7 @@
 """Tests for `decompmoe.safeguards`: 5 helpers + STEP_ORDER constant.
 
-ST-10 / Req 13 — Backward → clip_grad_norm_(1.0) → optimizer.step() → L2_norm(c_i).
+ST-10 / Req 13 — Backward → clip_grad_norm_(1.0) → optimizer.step() →
+CentroidDriver.step() (Phase 4: Projected SGD + L2 re-projection).
 """
 
 from __future__ import annotations
@@ -367,12 +368,12 @@ def test_loss_spike_defense_at_ratio_boundary_returns_false() -> None:
 
 
 def test_step_ordering() -> None:
-    """STEP_ORDER must equal ('backward', 'clip_grad_norm', 'optimizer_step', 'l2_norm')."""
+    """`STEP_ORDER` ends at `CentroidDriver.step()` (centroid_driver_step)."""
     assert safeguards.STEP_ORDER == (
         "backward",
         "clip_grad_norm",
         "optimizer_step",
-        "l2_norm",
+        "centroid_driver_step",
     )
 
 

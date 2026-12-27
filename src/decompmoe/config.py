@@ -85,7 +85,7 @@ def _expert_params(cfg: MVPConfig) -> int:
 
 
 def _router_params_per_layer(cfg: MVPConfig) -> int:
-    """Per-layer router: per-head W_K, W_V (each d_k × d_c), bias d_c."""
+    """Per-layer router: per-head proj_W_K, proj_W_V (each d_k × d_c), bias proj_b."""
     per_head = 2 * cfg.d_k * cfg.d_c + cfg.d_c
     return cfg.H_kv * per_head
 

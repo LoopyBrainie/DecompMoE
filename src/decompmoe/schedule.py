@@ -71,18 +71,27 @@ def phase_id(step: int, total_steps: int = _DEFAULT_TOTAL) -> int:
 def phase_step_frozen_names(phase: int) -> set[str]:
     """Return the set of **gradient-channel** parameter-name suffixes to freeze per phase.
 
-    Spec (wayfinder Req 14 + archived `fix-openspec-doc-bugs`): the
-    frozen set freezes the gradient channel (AdamW) — the driver channel
-    (CentroidDriver) remains Active and executes Masked Spherical EMA in
-    Phases 1-3 regardless. Phase 2 freezes gradient for `(c_i, beta_i)`
-    only — `W_K/W_V/b` are unfrozen so they can train under the driver-
-    channel EMA at α = 0.95. Phase 3 freezes gradient for `(c_i)` only —
-    `beta_i` is unfrozen so it can ramp via AdamW.
+    Spec (wayfinder Req 14 + archived `fix-openspec-doc-bugs` + change
+    `specify-phase-lifecycle-and-param-groups`): the frozen set freezes
+    the gradient channel (AdamW) — the driver channel (CentroidDriver)
+    remains Active and executes Masked Spherical EMA in Phases 1-3
+    regardless. The returned names are the canonical parameter names used
+    by the codebase: `gamma` (β parameterization) and `proj_W_K` /
+    `proj_W_V` / `proj_b` (router projections; never the bare `W_K` /
+    `W_V` / `b` spellings). Phase 2 freezes gradient for `(c_i, gamma)`
+    only — `proj_W_K`/`proj_W_V`/`proj_b` are unfrozen so they can train
+    under the driver-channel EMA at α = 0.95. Phase 3 freezes gradient
+    for `(c_i)` only — `gamma` is unfrozen so it can ramp via AdamW.
+
+    Freeze matching MUST compare exact leaf attribute names: for an
+    `nn.Parameter` path `name`, the leaf is `name.rsplit(".", 1)[-1]`,
+    and the parameter is frozen iff `leaf in phase_step_frozen_names(phase)`.
+    Substring matching (e.g. `"b" in name`) MUST NOT be used.
     """
     if phase == 1:
-        return {"c_i", "beta_i", "W_K", "W_V", "b"}
+        return {"c_i", "gamma", "proj_W_K", "proj_W_V", "proj_b"}
     if phase == 2:
-        return {"c_i", "beta_i"}
+        return {"c_i", "gamma"}
     if phase == 3:
         return {"c_i"}
     return set()
@@ -165,12 +174,14 @@ def gamma_reset_for_phase2() -> float:
     margin `−2.507862e-07`.) `γ = 0` is
     additionally the fixed point
     of decoupled weight decay, so in Phase 3 — where `phase_step_frozen_names(3)`
-    is `{"c_i"}` and `beta_i` is therefore unfrozen — the weight-decay term
+    is `{"c_i"}` and `gamma` is therefore unfrozen — the weight-decay term
     drives an already-zero `γ` to zero and no extra momentum reset is needed.
 
     Structurally parallel to `gamma_reset_for_phase4`, which returns a
     closed-form value for the same reason (boundary continuity). This one is
-    a constant because the saturation target is constant.
+    a constant because the saturation target is constant. The scalar value
+    is broadcast elementwise to all `N_e` entries of the canonical
+    per-expert vector `gamma ∈ R^{N_e}`.
     """
     return 0.0
 
@@ -187,7 +198,9 @@ def gamma_reset_for_phase4(beta_p3: float = 16.0) -> float:
     at β_p3 = 16 this evaluates to ln(15/16) ≈ −0.0645385.
 
     Domain: `1 < beta_p3 < BETA_MAX` (both log arguments must be strictly
-    positive); out-of-domain inputs raise `ValueError` (AC-77).
+    positive); out-of-domain inputs raise `ValueError` (AC-77). The scalar
+    reset value is broadcast elementwise to all `N_e` entries of the
+    canonical per-expert vector `gamma ∈ R^{N_e}`.
     """
     if not (1.0 < beta_p3 < BETA_MAX):
         raise ValueError(
@@ -217,7 +230,12 @@ def beta_effective(
     Signature is 3 positional args plus a defaulted `total_steps`, so that
     `total_steps` reaches `phase_beta_max` below. There is no dead `cfg` param
     (the constants β_min / β_max / 31 / 31.9 are module-level in
-    `decompmoe.beta`).
+    `decompmoe.beta`). The canonical learnable inverse-temperature parameter
+    is the per-expert vector `gamma ∈ R^{N_e}`; differentiable forward/backward
+    uses `beta.inverse_temperature(gamma)` / `phase4_inverse_temperature(gamma)`.
+    This helper is a **non-differentiable schedule-layer scalar oracle**:
+    `float()` / `torch.as_tensor` sever the autograd graph, so it MUST NOT be
+    used for gradient-carrying forward/backward.
 
     Contract (per change `2026-10-04-phase2-gamma-reset-ramp-closure`
     design.md Decision 2): this is a **schedule-layer helper** and is
@@ -240,6 +258,13 @@ def beta_effective(
     they are asserting in (see governance req-gov-1 obligation 4 on residual
     frame disambiguation).
     """
+    # Canonical learnable parameter shape and helper boundary (wayfinder
+    # Req 24): `gamma` is the per-expert vector `gamma ∈ R^{N_e}` and the
+    # differentiable forward/backward path uses `inverse_temperature(gamma)`
+    # / `phase4_inverse_temperature(gamma)` on that vector. This schedule
+    # helper is intentionally non-differentiable: `float()` / `torch.as_tensor`
+    # sever the graph, so it MUST NOT be used for gradient-carrying
+    # forward/backward; it is a scalar schedule oracle only.
     from decompmoe.beta import (
         inverse_temperature,
         phase4_inverse_temperature,
@@ -263,7 +288,13 @@ def beta_effective(
 
 
 def should_reset_adam(prev_phase: int, next_phase: int) -> bool:
-    """Return True iff `prev_phase == 3 and next_phase == 4`."""
+    """Return True iff `prev_phase == 3 and next_phase == 4`.
+
+    Scope (wayfinder Req 14/24/26): when this returns `True`, the caller
+    resets only `gamma`'s AdamW state — the `exp_avg`, `exp_avg_sq`, and
+    `step` slots — and MUST leave every other parameter's optimizer
+    buffers untouched. `c_i` is excluded from AdamW entirely.
+    """
     return prev_phase == 3 and next_phase == 4
 
 

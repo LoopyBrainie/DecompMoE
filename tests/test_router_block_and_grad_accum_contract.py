@@ -145,7 +145,7 @@ def test_rms_norm_closed_form_and_pre_norm_forward_formula() -> None:
     mean_sq = float(h.pow(2).mean(dim=-1, keepdim=True).item())
     assert mean_sq == pytest.approx(12.5, abs=1e-12), f"actual={mean_sq!r}"
 
-    # Norm (wayfinder Req 3): RMSNorm(x) = γ ⊙ x / sqrt(mean(x²) + ε), γ = 1.
+    # Norm (wayfinder Req 3): RMSNorm(x) = rmsnorm_gain ⊙ x / sqrt(mean(x²) + ε), gain = 1.
     m = h * torch.rsqrt(h.pow(2).mean(dim=-1, keepdim=True) + eps)
     expected_m0 = 3.0 / math.sqrt(12.5 + eps)
     expected_m1 = 4.0 / math.sqrt(12.5 + eps)
@@ -360,7 +360,7 @@ def test_live_spec_text_carries_router_block_and_grad_accum_contract_clauses() -
         "**Pre-Norm mount topology**",
         "ffn_norm",
         "moe_norm",
-        "RMSNorm(x) = γ ⊙ x / sqrt((1/d_model) · Σ_j x_j² + ε)",
+        "RMSNorm(x) = rmsnorm_gain ⊙ x / sqrt((1/d_model) · Σ_j x_j² + ε)",
         "m = Norm(h)",
         "**Router-Entry Detach Boundary",
         "K.detach(), V.detach()",

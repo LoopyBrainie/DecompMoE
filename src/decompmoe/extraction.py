@@ -48,7 +48,7 @@ def extract_C(
     """Stateless C extraction from (K, V) following the spec's 4-step pipeline.
 
     Step 1 — per-head projection:
-        z^{l,h} = W_K^{l,h} · k_t^{l,h} + W_V^{l,h} · v_t^{l,h} + b^{l,h}
+        z^{l,h} = proj_W_K^{l,h} · k_t^{l,h} + proj_W_V^{l,h} · v_t^{l,h} + proj_b^{l,h}
     Step 2 — per-head spherical projection (ε-safety).
     Step 3 — cross-head mean with `1/H_kv` factor.
     Step 4 — final spherical projection (ε-safety).
@@ -143,6 +143,13 @@ class CentroidDriver:
                                   `centroids / ‖centroids‖₂` is preserved
                                   (backward-compat for callers predating
                                   the SGD step).
+
+        Caller contract (wayfinder Req 13/27): `c_i` is excluded from the
+        AdamW parameter group in every phase (Phase 4 `requires_grad=True`
+        is only the gradient source for this driver step). Because
+        `optimizer.zero_grad()` only clears registered parameters, the
+        caller MUST explicitly set `c_i.grad = None` after this Phase-4
+        `step(...)` returns.
         """
         if mask is None:
             raise TypeError(

@@ -31,27 +31,35 @@ def test_phase_id_at_boundary() -> None:
 
 
 def test_phase1_freeze_router() -> None:
-    assert schedule.phase_step_frozen_names(1) == {"c_i", "beta_i", "W_K", "W_V", "b"}
+    assert schedule.phase_step_frozen_names(1) == {
+        "c_i",
+        "gamma",
+        "proj_W_K",
+        "proj_W_V",
+        "proj_b",
+    }
 
 
 def test_phase2_freeze_experts() -> None:
-    """Phase 2 freezes gradient channel for (c_i, beta_i), not experts.
+    """Phase 2 freezes gradient channel for (c_i, gamma), not experts.
 
-    Spec (wayfinder Req 14): Phase 2 unfreezes W_K/W_V/b so they train
-    under the driver-channel EMA at α=0.95; c_i, beta_i stay gradient-
-    channel frozen. The previous (incorrect) implementation froze the
-    experts W_g/W_u/W_d, which violated the dual-channel architecture
-    contract.
+    Spec (wayfinder Req 14 + change specify-phase-lifecycle-and-param-groups):
+    Phase 2 unfreezes proj_W_K/proj_W_V/proj_b so they train under the
+    driver-channel EMA at α=0.95; c_i, gamma stay gradient-channel frozen.
+    The previous (incorrect) implementation froze the experts W_g/W_u/W_d,
+    which violated the dual-channel architecture contract, and its
+    display-name literals beta_i/W_K/W_V/b did not match the canonical
+    code parameter names.
     """
-    assert schedule.phase_step_frozen_names(2) == {"c_i", "beta_i"}
+    assert schedule.phase_step_frozen_names(2) == {"c_i", "gamma"}
 
 
 def test_phase3_freeze() -> None:
-    """Phase 3 freezes gradient channel for `c_i` only; beta_i unfrozen.
+    """Phase 3 freezes gradient channel for `c_i` only; gamma unfrozen.
 
     Spec (wayfinder Req 14 + archived `fix-openspec-doc-bugs` Decision 4):
     in Phase 3 the routing continues via driver-channel Masked Spherical
-    EMA at α = 0.99 with operational β ramping 4 → 16. The β_i parameter
+    EMA at α = 0.99 with operational β ramping 4 → 16. The gamma parameter
     needs gradient-channel Active to update, so only c_i stays frozen.
     """
     assert schedule.phase_step_frozen_names(3) == {"c_i"}
@@ -66,8 +74,9 @@ def test_phase_step_frozen_names_phase_0_and_4_empty_set() -> None:
     wayfinder `#req-27` (Req 27 CentroidDriver Dual-Channel Architecture Contract): `| 0 | K-Means seeding |
     Frozen (requires_grad=False) | N/A |`), so the freeze-name set is
     vacuously empty — this is NOT "everything frozen", which would instead
-    be the FULL name set. Phase 4 = PROJECTED_SGD has full AdamW unfreeze
-    with `c_i` gradient-channel Active.
+    be the FULL name set. Phase 4 = PROJECTED_SGD unfreezes the
+    non-centroid gradient channel (`c_i` is excluded from AdamW and updated
+    by the driver).
 
     This pins the empty-set contract verbatim. A refactor that returned a
     NON-EMPTY set for phase 0 (implying an active gradient channel that the
