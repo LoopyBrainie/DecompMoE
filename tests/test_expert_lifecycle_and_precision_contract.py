@@ -130,26 +130,50 @@ def test_phase2_gamma_freeze_and_per_expert_shape() -> None:
     tau = 0.85 * schedule.phase_beta_max(2, 25_999)
     gamma_val = math.log((tau - 0.1) / (31.9 - (tau - 0.1)))
     gamma_r = torch.tensor(gamma_val, dtype=torch.float32, requires_grad=True)
-    b = beta.inverse_temperature(gamma_r)
-    assert float(b.item()) == pytest.approx(tau, abs=1e-5)
-    assert float(b.item()) < schedule.phase_beta_max(3, 26_000)
-    b.backward()
+    b_r = beta.inverse_temperature(gamma_r)
+    eff_r = torch.clamp(b_r, min=1.0, max=schedule.phase_beta_max(3, 26_000))
+    assert eff_r.grad_fn is not None, (
+        f"actual grad_fn={eff_r.grad_fn!r}; Phase-3 clamp severed the graph"
+    )
+    assert float(eff_r.item()) == pytest.approx(tau, abs=1e-5), (
+        f"actual={float(eff_r.item())!r}; expected τ={tau!r}"
+    )
+    assert float(eff_r.item()) < schedule.phase_beta_max(3, 26_000), (
+        f"actual={float(eff_r.item())!r}; resurrected slot must sit below cap"
+    )
+    eff_r.backward()
     sig = torch.sigmoid(gamma_r)
     expected_grad = 31.9 * sig * (1.0 - sig)
     assert gamma_r.grad is not None
     assert float(gamma_r.grad.item()) == pytest.approx(
         float(expected_grad.item()), abs=1e-4
-    )
-    # Saturated Phase-2/3 slot: clamp kills the gamma gradient.
+    ), f"actual={float(gamma_r.grad.item())!r}; expected={float(expected_grad.item())!r}"
+    # Saturated Phase-2 slot at γ=0: clamp kills the gamma gradient.
     g_sat = torch.tensor(0.0, dtype=torch.float32, requires_grad=True)
     b_sat = beta.inverse_temperature(g_sat)
-    eff_sat = torch.clamp(b_sat, min=1.0, max=schedule.phase_beta_max(3, 26_000))
+    eff_sat = torch.clamp(b_sat, min=1.0, max=schedule.phase_beta_max(2, 25_999))
     eff_sat.backward()
     assert eff_sat.item() == pytest.approx(
-        schedule.phase_beta_max(3, 26_000), abs=1e-6
-    )
+        schedule.phase_beta_max(2, 25_999), abs=1e-6
+    ), f"actual={float(eff_sat.item())!r}; expected cap"
     assert g_sat.grad is not None
-    assert float(g_sat.grad.item()) == 0.0
+    assert float(g_sat.grad.item()) == 0.0, (
+        f"actual={float(g_sat.grad.item())!r}; Phase-2 clamp must saturate"
+    )
+    # Phase-3 entry reset normal slot is unsaturated: γ gradient is non-zero.
+    gamma_p3 = torch.tensor(
+        math.log(3.9 / 28.0), dtype=torch.float32, requires_grad=True
+    )
+    b_p3 = beta.inverse_temperature(gamma_p3)
+    eff_p3 = torch.clamp(b_p3, min=1.0, max=schedule.phase_beta_max(3, 26_000))
+    eff_p3.backward()
+    assert eff_p3.item() == pytest.approx(4.0, abs=1e-5), (
+        f"actual={float(eff_p3.item())!r}; expected β^eff=4.0 at entry cap"
+    )
+    assert gamma_p3.grad is not None
+    assert float(gamma_p3.grad.item()) == pytest.approx(
+        3.9 * 28.0 / 31.9, abs=1e-4
+    ), f"actual={float(gamma_p3.grad.item())!r}; expected={(3.9 * 28.0 / 31.9)!r}"
     # Phase-4 reset point: d beta^eff / d gamma' = 240/31.
     g4 = torch.tensor(
         schedule.gamma_reset_for_phase4(16.0), dtype=torch.float32, requires_grad=True
@@ -157,7 +181,9 @@ def test_phase2_gamma_freeze_and_per_expert_shape() -> None:
     b4 = beta.phase4_inverse_temperature(g4)
     b4.backward()
     assert g4.grad is not None
-    assert float(g4.grad.item()) == pytest.approx(240.0 / 31.0, abs=1e-4)
+    assert float(g4.grad.item()) == pytest.approx(240.0 / 31.0, abs=1e-4), (
+        f"actual={float(g4.grad.item())!r}; expected={(240.0 / 31.0)!r}"
+    )
 
 
 def _apply_resurrection_state_policy(

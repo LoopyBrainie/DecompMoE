@@ -9,8 +9,12 @@ Phase boundaries (Req 14 / A6b-1) for total_steps = 100_000:
 
 Schedule-time β parameterization functions (skeleton "Beta Parameterization
 Operational Domain"):
-    - `gamma_reset_for_phase2()` — γ reset at phase-2 entry (constant 0.0).
-    - `gamma_reset_for_phase4(beta_p3)` — γ reset at phase-4 entry.
+    - `gamma_reset_for_phase2()` — γ reset at Phase-2 entry (constant 0.0).
+    - Phase-3 entry reset (caller-side, no exported helper) — normal slots with
+      `β^param(γ_i) > 4.0` reset to `γ_p3_init = ln(3.9/28.0) ≈ −1.971228`.
+    - `gamma_reset_for_phase4(beta_p3)` — raw scalar γ inverse primitive for
+      Phase-4 entry; callers reject non-finite `β_{p3,i}` and clamp finite
+      per-expert values into `[1 + 1e-6, 32 - 1e-6]` before applying it.
     - `phase_beta_max(phase, step)` — time-varying operational box hi.
     - `beta_effective(γ_p, phase, step)` — clamped operational β^eff.
 
@@ -81,7 +85,8 @@ def phase_step_frozen_names(phase: int) -> set[str]:
     `W_V` / `b` spellings). Phase 2 freezes gradient for `(c_i, gamma)`
     only — `proj_W_K`/`proj_W_V`/`proj_b` are unfrozen so they can train
     under the driver-channel EMA at α = 0.95. Phase 3 freezes gradient
-    for `(c_i)` only — `gamma` is unfrozen so it can ramp via AdamW.
+    for `(c_i)` only — `gamma` is unfrozen so it can learn under AdamW after
+    the Phase-3 entry reset.
 
     Freeze matching MUST compare exact leaf attribute names: for an
     `nn.Parameter` path `name`, the leaf is `name.rsplit(".", 1)[-1]`,
@@ -143,20 +148,26 @@ def phase_beta_max(phase: int, step: int, total_steps: int = _DEFAULT_TOTAL) -> 
 def gamma_reset_for_phase2() -> float:
     """γ reset value placed at Phase-2 entry: exactly `0.0`.
 
-    Rationale (Spec Req 24 "Phase-2 entry γ reset places β^param in the
-    cap-saturated region" Scenario, per change
-    `2026-10-04-phase2-gamma-reset-ramp-closure` design.md Decision 3):
+    Rationale (Spec Req 24 "Phase-2 entry γ reset saturates the operational
+    clamp" Scenario, per change `2026-10-04-phase2-gamma-reset-ramp-closure`
+    design.md Decision 3; Phase-3 scope updated by change
+    `fix-phase3-beta-learning-and-phase4-reset`):
 
         β^param(γ) = 0.1 + 31.9·σ(γ)
         β^param(0) = 0.1 + 31.9·0.5 = 16.05
+        sup{phase_beta_max(2, step)} = phase_beta_max(2, 25_999) = 3.99985
         sup{phase_beta_max(3, step)} = phase_beta_max(3, 55_999) = 15.9996
 
-    so `β^param(0) > cap(t)` across all of Phase 2 ∪ Phase 3 with margin
-    `16.05 − 15.9996 = 5.04e-2`. The upper clamp therefore saturates for
-    the whole of Phases 2–3 and `β^eff(step) ≡ phase_beta_max(phase, step)`
-    pointwise — which is how Req 14's operational ramp `1.0 → 4.0` (Phase 2)
-    and `4.0 → 16.0` (Phase 3) is delivered deterministically, by the
-    schedule cap rather than by the value of `β^param`.
+    so `β^param(0)` lies above the entire Phase-2 and Phase-3 cap ramps
+    (`16.05 − 15.9996 = 5.04e-2` above the Phase-3 supremum). The upper
+    clamp therefore saturates Phase 2 pointwise (`β^eff(step) ≡
+    phase_beta_max(2, step)`), delivering Req 14's `1.0 → 4.0` ramp
+    deterministically by the schedule cap rather than by the value of
+    `β^param`. Phase-3 normal slots do NOT use `0.0` as their entry value:
+    at the Phase-2 → 3 boundary they are reset to
+    `γ_p3_init = ln(3.9/28.0) ≈ −1.971228` (`β^param = 4.0`), leaving the
+    clamp unsaturated so per-expert γ gradients can flow; Phase-2 resurrected
+    slots retain their `τ ≤ 3.4` values.
 
     Why `0.0` and not something closer to the saturation boundary: the exact
     threshold is `γ* = logit(σ(γ*))`, where `σ(γ*) = (cap − 0.1)/31.9 =
@@ -166,19 +177,14 @@ def gamma_reset_for_phase2() -> float:
     `phase_beta_max(3, 55_999) = 15.999600000000001` gives
     `−0.006319770250253427`, at the decimal literal `15.9996` it gives
     `−0.006319770250253539` (`wayfinder` req-24) — whose margin is `≈ 0`
-    **by construction** — it is
-    the boundary, not a safe operating point. The rounded literal `−0.006318`
-    does saturate, but only by `1.41e-5` in β-space (exact arithmetic), so
-    `0.0`'s margin of `5.04e-2` is `≈ 3570×` larger. (Note `logit(0.498420) =
-    −0.006320021…` overshoots past `γ*` and does **not** saturate at all —
-    margin `−2.507862e-07`.) `γ = 0` is
-    additionally the fixed point
-    of decoupled weight decay, so in Phase 3 — where `phase_step_frozen_names(3)`
-    is `{"c_i"}` and `gamma` is therefore unfrozen — the weight-decay term
-    drives an already-zero `γ` to zero and no extra momentum reset is needed.
+    **by construction** — it is the boundary, not a safe operating point.
+    The rounded literal `−0.006318` does saturate, but only by `1.41e-5` in
+    β-space (exact arithmetic), so `0.0`'s margin of `5.04e-2` is
+    `≈ 3570×` larger. (Note `logit(0.498420) = −0.006320021…` overshoots past
+    `γ*` and does **not** saturate at all — margin `−2.507862e-07`.)
 
     Structurally parallel to `gamma_reset_for_phase4`, which returns a
-    closed-form value for the same reason (boundary continuity). This one is
+    closed-form scalar inverse primitive (boundary continuity). This one is
     a constant because the saturation target is constant. The scalar value
     is broadcast elementwise to all `N_e` entries of the canonical
     per-expert vector `gamma ∈ R^{N_e}`.
@@ -187,20 +193,25 @@ def gamma_reset_for_phase2() -> float:
 
 
 def gamma_reset_for_phase4(beta_p3: float = 16.0) -> float:
-    """γ reset value placing β^eff exactly at the phase-3 exit value.
+    """Raw scalar γ inverse primitive for Phase-4 entry boundary continuity.
 
-    Spec (skeleton "Beta Parameterization Operational Domain"): at phase-4
-    entry the γ parameter is reset so that
-    `phase4_inverse_temperature(γ_reset) == β_p3` (= 16.0 at MVP).
-    Closed form: `γ_reset = ln(β_p3 − 1) − ln(β_max − β_p3)` where
-    `β_max = 32` is the algorithmic ceiling (per `decompmoe.beta.BETA_MAX`,
-    not MVPConfig);
-    at β_p3 = 16 this evaluates to ln(15/16) ≈ −0.0645385.
+    Spec (skeleton "Beta Parameterization Operational Domain"): at Phase-4
+    entry each expert slot is reset so that
+    `phase4_inverse_temperature(γ'_i) == β̃_{p3,i}`. Closed form:
+    `γ'_i = ln(β̃_{p3,i} − 1) − ln(β_max − β̃_{p3,i})` where `β_max = 32`
+    is the algorithmic ceiling (per `decompmoe.beta.BETA_MAX`, not MVPConfig);
+    at `β_{p3,i} = 16` this evaluates to ln(15/16) ≈ −0.0645385.
 
-    Domain: `1 < beta_p3 < BETA_MAX` (both log arguments must be strictly
-    positive); out-of-domain inputs raise `ValueError` (AC-77). The scalar
-    reset value is broadcast elementwise to all `N_e` entries of the
-    canonical per-expert vector `gamma ∈ R^{N_e}`.
+    Scalar raw-primitive domain: `1 < beta_p3 < BETA_MAX` (both log arguments
+    must be strictly positive); out-of-domain inputs (including NaN and
+    ±inf) raise `ValueError` (AC-77). This function does NOT broadcast a
+    vector by itself. The Phase-3 → 4 transition caller MUST:
+      1. reject non-finite per-expert `β_{p3,i}` (NaN, ±inf) with `ValueError`;
+      2. clamp each finite component to `[1 + 1e-6, 32 - 1e-6]` (`ε = 1e-6`);
+      3. apply this scalar closed form elementwise to obtain the `(N_e,)`
+         vector `γ'`.
+    No new public package symbol is added; the scalar path above is preserved
+    for existing callers/tests.
     """
     if not (1.0 < beta_p3 < BETA_MAX):
         raise ValueError(
@@ -225,7 +236,7 @@ def beta_effective(
       Phase 2-3: Clamp(β^param(γ), 1.0, β_max(t))               — Req 24 Phase 2-3 row
                  where β^param(γ) = 0.1 + 31.9 · σ(γ)
       Phase 4:  β^eff = 1 + 31 · σ(γ')                          — Req 24 Phase 4 row
-                 (γ' = γ_reset_for_phase4(β_p3)); no clamp.
+                 (γ'_i from per-expert caller-side reset; no clamp).
 
     Signature is 3 positional args plus a defaulted `total_steps`, so that
     `total_steps` reaches `phase_beta_max` below. There is no dead `cfg` param
@@ -247,8 +258,11 @@ def beta_effective(
     differentiable primitives are `inverse_temperature` and
     `phase4_inverse_temperature` in `decompmoe.beta`, which the caller
     composes with the box. The caller-γ-free operational path is obtained by
-    composing the same two primitives with the per-phase γ reset, i.e.
-    `beta_effective(gamma_reset_for_phase2(), phase, step)` in Phase 2-3.
+    composing the same two primitives with the per-phase γ reset:
+    `beta_effective(gamma_reset_for_phase2(), phase, step)` in Phase 2, and
+    `beta_effective(gamma_p3_init, phase, step)` with
+    `gamma_p3_init = ln(3.9/28.0)` for Phase-3 normal slots after the entry
+    reset.
 
     Precision frame: `torch.as_tensor(<python float>)` adopts the torch
     default floating dtype, so the returned value is rounded to that dtype

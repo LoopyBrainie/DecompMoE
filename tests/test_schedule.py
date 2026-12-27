@@ -9,7 +9,35 @@ import math
 
 import pytest
 
-from decompmoe import beta, schedule
+from decompmoe import beta, config, schedule
+
+#: Caller-side Phase-3 → 4 clamp margin (spec `Req 7` Invariant 3 / `Req 24`).
+_PHASE4_CLAMP_EPS = 1e-6
+
+
+def _gamma_p3_init() -> float:
+    """Phase-3 entry reset closed form: ln(3.9 / 28.0)."""
+    return math.log(3.9 / 28.0)
+
+
+def _phase4_caller_reset_vector(
+    beta_p3_values: list[float], *, eps: float = _PHASE4_CLAMP_EPS
+) -> list[float]:
+    """Executable hand-off oracle for the caller-side Phase-3 → 4 reset.
+
+    ``schedule`` intentionally exposes only the raw scalar primitive
+    ``gamma_reset_for_phase4`` (no vector helper; design Decision 3). This
+    oracle documents the caller's finite-check → clamp → elementwise
+    scalar-composition sequence; production scalar behaviour is pinned
+    independently by the literal assertions in the tests below.
+    """
+    out: list[float] = []
+    for beta_p3 in beta_p3_values:
+        if not math.isfinite(beta_p3):
+            raise ValueError(f"gamma_reset_for_phase4: non-finite beta_p3={beta_p3!r}")
+        beta_tilde = min(max(beta_p3, 1.0 + eps), beta.BETA_MAX - eps)
+        out.append(schedule.gamma_reset_for_phase4(beta_tilde))
+    return out
 
 
 def test_phase_ratios_pure_function() -> None:
@@ -209,6 +237,44 @@ def test_phase_beta_max_is_time_varying() -> None:
     )
 
 
+def test_phase3_entry_gamma_reset_closed_form_and_boundary_step() -> None:
+    """Phase-3 entry reset numeric contract and right-open boundary step."""
+    import torch as _t
+
+    gamma_p3_init = _gamma_p3_init()
+    assert round(gamma_p3_init, 6) == -1.971228, (
+        f"actual={gamma_p3_init!r}; 6-decimal display literal"
+    )
+    assert gamma_p3_init == pytest.approx(-1.9712279570396032, abs=1e-12), (
+        f"actual={gamma_p3_init!r}"
+    )
+    beta_param = beta.inverse_temperature(
+        _t.tensor(gamma_p3_init, dtype=_t.float64)
+    )
+    assert float(beta_param.item()) == pytest.approx(4.0, abs=1e-12), (
+        f"actual={float(beta_param.item())!r}; β^param(γ_p3_init) must be 4.0"
+    )
+    sigma = 1.0 / (1.0 + math.exp(-gamma_p3_init))
+    derivative = 31.9 * sigma * (1.0 - sigma)
+    assert derivative == pytest.approx((3.9 * 28.0) / 31.9, abs=1e-12), (
+        f"actual={derivative!r}; local slope at β=4 is (3.9·28.0)/31.9"
+    )
+    assert derivative == pytest.approx(3.42319749216301, abs=1e-12), (
+        f"actual={derivative!r}"
+    )
+    cap_p2_end = schedule.phase_beta_max(2, 25_999)
+    cap_p3_start = schedule.phase_beta_max(3, 26_000)
+    assert cap_p2_end == pytest.approx(3.99985, abs=1e-12), (
+        f"actual={cap_p2_end!r}"
+    )
+    assert cap_p3_start == pytest.approx(4.0, abs=1e-12), (
+        f"actual={cap_p3_start!r}"
+    )
+    assert cap_p3_start - cap_p2_end == pytest.approx(1.5e-4, abs=1e-12), (
+        f"actual={cap_p3_start - cap_p2_end!r}; right-open boundary step"
+    )
+
+
 def test_gamma_reset_for_phase4_boundary_continuity() -> None:
     """gamma_reset_for_phase4(16.0) == ln(15/16); inverse recovers 16.0.
 
@@ -347,7 +413,12 @@ def test_gamma_reset_for_phase2_is_zero() -> None:
 
 
 def test_saturation_margin_holds_in_float32_frame() -> None:
-    """`β^param(0) > phase_beta_max(3, 55_999)` in the float32 operational frame.
+    """`β^param(0) > phase_beta_max(3, 55_999)` in the float32 frame.
+
+    This is a parameterization-space inequality retained from the original
+    saturation derivation: Phase 2 operationally uses `γ=0`, while Phase-3
+    normal slots use the entry reset `γ_p3_init` (Req 14), so this inequality
+    is NOT an operational Phase-3 saturation claim.
 
     This test and `test_beta_effective_saturated_branch_is_bit_exact_with_float32_cap`
     are BOTH non-vacuous, but for different properties — do not read either as
@@ -387,7 +458,7 @@ def test_saturation_margin_holds_in_float32_frame() -> None:
     # Strict inequality, float32 frame, no tolerance.
     assert float(beta_param_f32) > float(cap_sup_f32), (
         f"actual β^param={float(beta_param_f32)} vs actual cap={float(cap_sup_f32)}; "
-        "the upper clamp must saturate for the whole of Phase 3"
+        "raw β^param(0) remains above the Phase-3 cap supremum (parameterization-space fact; Phase 3 normal slots use the entry reset)"
     )
     # The cap is computed in float64, so ITS 4-decimal display literal is pinned
     # by exact rounding at its own precision (governance req-gov-1 §2 exception;
@@ -406,7 +477,7 @@ def test_saturation_margin_holds_in_float32_frame() -> None:
 
 def test_beta_effective_saturated_branch_is_bit_exact_with_float32_cap() -> None:
     """Req 24: at the Phase-2 entry γ reset, `β^eff` is bit-identical to the
-    float32 rendering of `phase_beta_max`, over the pinned phase grid.
+    float32 rendering of `phase_beta_max`, over the pinned Phase-2 grid.
 
     Guard form is `torch.equal` — bit-exact, **no tolerance, cannot be flaky**.
     `beta_effective` computes `Clamp(β^param_f32, 1.0, cap)`, and the clamp's
@@ -427,9 +498,6 @@ def test_beta_effective_saturated_branch_is_bit_exact_with_float32_cap() -> None
         (2, 6_000),
         (2, 13_000),
         (2, 25_999),
-        (3, 26_000),
-        (3, 41_000),
-        (3, 55_999),
     ):
         got = schedule.beta_effective(gamma_reset, phase=phase, step=step)
         cap_f32 = _t.tensor(schedule.phase_beta_max(phase, step), dtype=_t.float32)
@@ -440,19 +508,20 @@ def test_beta_effective_saturated_branch_is_bit_exact_with_float32_cap() -> None
 
 
 def test_phase_beta_max_saturation_holds_across_the_whole_ramp_windows() -> None:
-    """The Req 24 Scenario claims saturation for the WHOLE of Phase 2 ∪ Phase 3.
+    """The Req 24 Scenario claims saturation for the WHOLE of Phase 2.
 
-    The 6-point pinned grid only samples 6 steps, so it cannot see a defect
-    *between* the samples. A sawtooth perturbation of `phase_beta_max`'s
-    progress term that happens to preserve all 6 grid points leaves the grid
-    test fully green. This test sweeps every step in both windows (stride 1) and
-    pins the two properties the whole-phase claim actually rests on:
+    Phase-3 normal slots use the entry reset `γ_p3_init`, not `γ=0`, so this
+    test keeps the raw-`γ=0` saturation sweep scoped to Phase 2 and checks
+    Phase-3 cap monotonicity/supremum separately.
+
+    The pinned grid only samples points, so it cannot see a defect *between*
+    samples. This test sweeps every step in both ramp windows (stride 1) and
+    pins:
 
       1. `phase_beta_max` is **monotone non-decreasing in `step`** within each
-         ramp window — this is what makes "the cap supremum is attained at the
-         window's last step" a valid reduction rather than an assumption;
-      2. `β^param(0)` is **strictly above the cap at every single step**, which
-         is the substantive normative claim, in the float32 frame.
+         ramp window;
+      2. for Phase 2, `β^param(0)` is **strictly above the cap at every step**
+         in the float32 frame (the operational Phase-2 saturation claim).
 
     Runtime is dominated by 50_000 pure-Python calls; measured well under a
     second.
@@ -472,17 +541,18 @@ def test_phase_beta_max_saturation_holds_across_the_whole_ramp_windows() -> None
             cap = float(_t.tensor(schedule.phase_beta_max(phase, step), dtype=_t.float32))
             if cap < prev_cap and non_monotone is None:
                 non_monotone = (step, prev_cap, cap)
-            if beta_param_f32 <= cap and first_violation is None:
+            if phase == 2 and beta_param_f32 <= cap and first_violation is None:
                 first_violation = (step, beta_param_f32, cap)
             prev_cap = cap
         assert non_monotone is None, (
             f"actual first non-monotone step={non_monotone!r} (phase={phase}); "
             "phase_beta_max must be monotone non-decreasing in step"
         )
-        assert first_violation is None, (
-            f"actual first unsaturated step={first_violation!r} (phase={phase}); "
-            "beta^param(0) must strictly exceed the cap at EVERY step"
-        )
+        if phase == 2:
+            assert first_violation is None, (
+                f"actual first unsaturated step={first_violation!r} (phase={phase}); "
+                "beta^param(0) must strictly exceed the cap at EVERY Phase-2 step"
+            )
         # The window's last IN-WINDOW step really is the attained cap supremum.
         # Note the ranges are END-EXCLUSIVE, so the box hi is approached but
         # not attained inside the window: Phase 2 tops out at
@@ -553,16 +623,18 @@ def test_beta_effective_returns_leaf_tensor_in_every_phase() -> None:
         )
 
 
-def test_gamma_gradient_exists_only_from_phase_4() -> None:
-    """Req 24: the gamma gradient path opens at Phase 4, not before.
+def test_gamma_gradient_phase3_entry_reset_and_phase4() -> None:
+    """Req 24: Phase-2 γ=0 saturates, Phase-3 entry reset opens a gradient, Phase 4 has the closed-form slope.
 
     Composition is inlined here on purpose — no new production API. The
     primitives are `beta.inverse_temperature` (parameterisation space) and
     `beta.phase4_inverse_temperature` (Phase-4 operational domain); the
     schedule layer only supplies the box.
 
-    Phase 2-3 (evaluated at the reset gamma, where the clamp saturates):
+    Phase 2 (at the γ=0 entry reset, upper clamp saturates):
         ∂β^eff/∂γ = 0   (integer closed form -> bare `==`)
+    Phase 3 (at the normal-slot entry reset `γ_p3_init`, start cap 4.0):
+        ∂β^eff/∂γ = 31.9·σ'(γ_p3_init) = (3.9·28.0)/31.9 ≈ 3.42319749216301 > 0
     Phase 4 (at the reset point gamma' = ln(15/16), no clamp):
         ∂β^eff/∂γ' = 31·σ'(γ') and σ(γ') = 15/31, so
         σ'(γ') = (15/31)(16/31) = 240/961 and
@@ -575,8 +647,8 @@ def test_gamma_gradient_exists_only_from_phase_4() -> None:
 
     _t.manual_seed(0)
 
-    # --- Phase 2 / 3: upper-clamp saturation -> exactly zero gradient -------
-    for phase, step in ((2, 6_000), (2, 25_999), (3, 26_000), (3, 55_999)):
+    # --- Phase 2: upper-clamp saturation -> exactly zero gradient -----------
+    for phase, step in ((2, 6_000), (2, 25_999)):
         g = _t.tensor(schedule.gamma_reset_for_phase2(), requires_grad=True)
         beta_eff = beta.inverse_temperature(g).clamp(
             min=1.0, max=schedule.phase_beta_max(phase, step)
@@ -592,6 +664,27 @@ def test_gamma_gradient_exists_only_from_phase_4() -> None:
             f"actual={g.grad} (phase={phase}, step={step}); "
             "Req 24 requires ∂β^eff/∂γ ≡ 0 while the upper clamp saturates"
         )
+
+    # --- Phase 3 entry reset: normal slot at the start cap is unsaturated ---
+    g_p3 = _t.tensor(_gamma_p3_init(), dtype=_t.float32, requires_grad=True)
+    beta_eff_p3 = beta.inverse_temperature(g_p3).clamp(
+        min=1.0, max=schedule.phase_beta_max(3, 26_000)
+    )
+    assert beta_eff_p3.grad_fn is not None
+    beta_eff_p3.backward()
+    assert g_p3.grad is not None
+    assert float(g_p3.grad.item()) == pytest.approx(3.42319749216301, abs=1e-4), (
+        f"actual={g_p3.grad!r}; Phase-3 entry reset must give a nonzero γ gradient"
+    )
+    # A slot still above the Phase-3 cap at the same step remains saturated.
+    g_sat_p3 = _t.tensor(0.0, dtype=_t.float32, requires_grad=True)
+    beta_eff_sat = beta.inverse_temperature(g_sat_p3).clamp(
+        min=1.0, max=schedule.phase_beta_max(3, 26_000)
+    )
+    beta_eff_sat.backward()
+    assert g_sat_p3.grad == 0, (
+        f"actual={g_sat_p3.grad!r}; Phase-3 clamp must still saturate above cap"
+    )
 
     # --- Phase 4: no clamp -> the path exists and has the closed-form slope --
     g4 = _t.tensor(schedule.gamma_reset_for_phase4(16.0), requires_grad=True)
@@ -636,4 +729,123 @@ def test_gamma_reset_for_phase4_in_domain_closed_form(beta_p3: float) -> None:
     expected = math.log((beta_p3 - 1.0) / (32.0 - beta_p3))
     assert actual == pytest.approx(expected, abs=1e-12), (
         f"actual={actual}; expected={expected}"
+    )
+
+
+def test_phase4_caller_side_per_expert_transition_clamps_and_validates() -> None:
+    """Caller-side Phase-3 → 4 transition: finite checks, clamp, per-expert vector."""
+    import torch as _t
+
+    n_e = config.MVPConfig().N_e
+    beta_p3_vector = [
+        1.0,
+        2.0,
+        4.0,
+        8.0,
+        12.0,
+        16.0,
+        20.0,
+        24.0,
+        28.0,
+        31.0,
+        40.0,
+        15.0,
+        10.0,
+        6.0,
+        3.0,
+        2.5,
+    ]
+    assert len(beta_p3_vector) == n_e
+    eps = _PHASE4_CLAMP_EPS
+    # Production scalar primitive pinned directly by literal values, independent
+    # of the hand-off oracle below.
+    for beta_p3, literal in (
+        (2.0, -3.4011973816621555),
+        (31.0, 3.4011973816621555),
+        (beta.BETA_MAX - eps, 17.249497729163398),
+    ):
+        got_scalar = schedule.gamma_reset_for_phase4(beta_p3)
+        assert got_scalar == pytest.approx(literal, abs=1e-12), (
+            f"beta_p3={beta_p3!r}; actual={got_scalar!r}; expected={literal!r}"
+        )
+
+    gamma_prime = _phase4_caller_reset_vector(beta_p3_vector)
+    assert len(gamma_prime) == n_e
+    for beta_p3, got in zip(beta_p3_vector, gamma_prime, strict=True):
+        beta_tilde = min(max(beta_p3, 1.0 + eps), beta.BETA_MAX - eps)
+        expected = math.log((beta_tilde - 1.0) / (beta.BETA_MAX - beta_tilde))
+        assert got == pytest.approx(expected, abs=1e-12), (
+            f"beta_p3={beta_p3!r}; actual={got!r}; expected={expected!r}"
+        )
+        assert math.isfinite(got), f"beta_p3={beta_p3!r} produced non-finite γ'"
+
+    gamma_lower = _phase4_caller_reset_vector([1.0])[0]
+    beta_eff_lower = float(
+        beta.phase4_inverse_temperature(
+            _t.tensor(gamma_lower, dtype=_t.float32)
+        ).item()
+    )
+    # float32 residual from 1+ε is -4.63e-8; abs=5e-8 separates the clamped
+    # value from the unclamped 1.0 (which would sit 1e-6 below).
+    assert beta_eff_lower == pytest.approx(1.0 + eps, abs=5e-8), (
+        f"actual={beta_eff_lower!r}; β_p3=1.0 clamps to 1+ε = {1.0 + eps!r}"
+    )
+    assert beta_eff_lower > 1.0 + 5e-7, (
+        f"actual={beta_eff_lower!r}; lower clamp must raise the floor off 1.0"
+    )
+
+    gamma_16 = _phase4_caller_reset_vector([16.0])[0]
+    assert gamma_16 == pytest.approx(math.log(15.0 / 16.0), abs=1e-12), (
+        f"actual={gamma_16!r}"
+    )
+    beta_eff_16 = float(
+        beta.phase4_inverse_temperature(
+            _t.tensor(gamma_16, dtype=_t.float32)
+        ).item()
+    )
+    assert beta_eff_16 == pytest.approx(16.0, abs=1e-6), (
+        f"actual={beta_eff_16!r}"
+    )
+
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="gamma_reset_for_phase4"):
+            _phase4_caller_reset_vector([2.0, bad])
+
+
+def test_phase3_entry_reset_predicate_and_beta_effective_handoff() -> None:
+    """Hand-off oracle: reset slots above 4.0, retain slots at or below 4.0."""
+    import torch as _t
+
+    cap_entry = schedule.phase_beta_max(3, 26_000)
+    assert cap_entry == pytest.approx(4.0, abs=1e-12), (
+        f"actual={cap_entry!r}; Phase-3 start cap"
+    )
+    reset_eff = float(schedule.beta_effective(_gamma_p3_init(), 3, 26_000).item())
+    assert reset_eff == pytest.approx(4.0, abs=1e-6), (
+        f"actual={reset_eff!r}; γ_p3_init must yield β^eff = 4.0 in float32"
+    )
+    reset_later = float(schedule.beta_effective(_gamma_p3_init(), 3, 41_000).item())
+    assert reset_later == pytest.approx(4.0, abs=1e-6), (
+        f"actual={reset_later!r}; an unchanged reset slot stays at β^param = 4.0"
+    )
+    unresetted_later = float(schedule.beta_effective(0.0, 3, 41_000).item())
+    assert unresetted_later == pytest.approx(10.0, abs=1e-6), (
+        f"actual={unresetted_later!r}; an unresetted γ=0 slot hits the 10.0 cap"
+    )
+
+    def gamma_for(beta_param: float) -> float:
+        return math.log((beta_param - 0.1) / (31.9 - (beta_param - 0.1)))
+
+    beta_p3_inputs = [1.0, 3.4, 4.0, 16.0]
+    gammas = [gamma_for(b) for b in beta_p3_inputs]
+    params = beta.inverse_temperature(_t.tensor(gammas, dtype=_t.float32)).tolist()
+    reset_gammas = [
+        _gamma_p3_init() if p > 4.0 else g
+        for p, g in zip(params, gammas, strict=True)
+    ]
+    reset_betas = beta.inverse_temperature(
+        _t.tensor(reset_gammas, dtype=_t.float32)
+    ).tolist()
+    assert reset_betas == pytest.approx([1.0, 3.4, 4.0, 4.0], abs=1e-4), (
+        f"actual={reset_betas!r}; predicate must reset only β^param > 4.0"
     )

@@ -29,7 +29,9 @@ import torch
 
 from decompmoe import extraction, schedule, sphere
 
-#: The phase-3 exit cap the saturation threshold is derived from.
+#: The phase-3 exit cap the parameterization-space γ* threshold is derived from.
+#: This is a reference bound only: Phase-2 entry γ reset uses the Phase-2 window,
+#: and Phase-3 entry resets normal slots to γ_p3_init (see Req 7 Invariant 3).
 _CAP = schedule.phase_beta_max(3, 55_999)
 
 
@@ -46,7 +48,11 @@ def test_gamma_star_saturation_threshold_matches_its_derivation() -> None:
 
     The spec derives the threshold from `β^param(γ) = 0.1 + 31.9·σ(γ)`
     saturating at `cap = phase_beta_max(3, 55_999) = 15.9996`, hence
-    `σ(γ*) = (cap − 0.1)/31.9 = 0.498420062695924765`. The earlier label
+    `σ(γ*) = (cap − 0.1)/31.9 = 0.498420062695924765`. This is a
+    **parameterization-space** reference fact (evaluated at the unfrozen
+    γ=0 value against the Phase-3 exit cap), NOT a Phase-3 operational
+    saturation contract: Phase-3 entry resets normal slots to
+    γ_p3_init = ln(3.9/28.0). The earlier label
     `0.49841943…` was off by `6.33e-7` and made the stated equality
     `γ* = logit(0.49841943…) = −0.006319770250253427` false on its left half.
     """
