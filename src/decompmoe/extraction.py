@@ -65,6 +65,12 @@ def extract_C(
     Straight-Through Estimator is inserted between `z` and `C` (Req 6).
     `extract_C` MUST NOT detach `K` or `V`; the router-entry detach boundary
     lives in `BlockAdapter.forward_residual(x, K, V)`.
+
+    Arithmetic frame (wayfinder req-5/13): production routing-chain callers
+    MUST promote K, V and the projection parameters to float32 before step
+    (1), run with autocast disabled (e.g. ``torch.autocast(enabled=False)``),
+    and receive C in float32. This primitive remains dtype-transparent
+    internally; the FP32 frame binds the call site/producer.
     """
     z = (
         torch.einsum("bhnd,hde->bhne", K, proj_W_K)
@@ -150,6 +156,10 @@ class CentroidDriver:
         `optimizer.zero_grad()` only clears registered parameters, the
         caller MUST explicitly set `c_i.grad = None` after this Phase-4
         `step(...)` returns.
+
+        Arithmetic frame (wayfinder req-13): the driver operates in float32;
+        BF16/FP16 stored inputs must be promoted before the update, and
+        routing-chain updates must not run under reduced-precision autocast.
         """
         if mask is None:
             raise TypeError(

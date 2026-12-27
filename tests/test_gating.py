@@ -77,8 +77,9 @@ def test_partition_of_unity() -> None:
     # zeros (safe_max = 0, and clamp_min(1e-12) lifts the 0 denominator), while
     # `softmax` of an all-`-inf` row is NaN. Measured: impl -> [0, 0, 0, 0]
     # vs expected -> [nan, nan, nan, nan]. So extending this test's input to
-    # cover the all-masked branch would fail spuriously; that branch needs its
-    # own assertion.
+    # cover the all-masked branch would fail spuriously; that branch is
+    # asserted separately in
+    # tests/test_expert_lifecycle_and_precision_contract.py::test_fp32_local_softmax_all_neg_inf_is_finite_zero.
     is_active = ~torch.isinf(masked)
     filled = torch.where(is_active, masked, torch.full_like(masked, -float("inf")))
     expected = torch.softmax(filled, dim=-1)

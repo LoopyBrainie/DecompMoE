@@ -17,9 +17,17 @@ inertia to `0.99**32`.
 Five safeguards (A6a-2):
     1. Global gradient clipping at threshold 1.0.
     2. NaN detection & escalation ladder (1 → skip, 3 → div_lr_10, 10 → halt).
-    3. Dead-expert splitting/resurrection (rate-limited to 1 per 1000 steps).
+    3. Dead-expert splitting/resurrection (rate-limited to 1 per 1000 steps;
+       Phase 2 only). A resurrection event combines centroid clone+perturb,
+       expert-weight clone+perturb (std 1e-4), operational-beta writeback to
+       both slots, and AdamW-state clearing; the weight/gamma/optimizer part
+       is a downstream training-loop hand-off (no ExpertPool / optimizer
+       container exists in src/).
     4. β saturation guard (warning at 30.4 = 0.95·β_max; LR halve at 28.8 = 0.90·β_max).
     5. Loss spike defense (LR × 0.8 when phase ≥ 3 and L_task > 2.5·EMA(L_task)).
+
+AMP boundary: only BF16 AMP is supported (no GradScaler); routing-chain
+tensors are FP32 (wayfinder req-13).
 """
 
 from __future__ import annotations
@@ -199,6 +207,12 @@ def apply_resurrection_beta_decay(β_per_expert: Tensor, j_star: int, i: int) ->
     Spec: β_i ← 0.85·β_{j*} AND β_{j*} ← 0.85·β_{j*} as part of the same
     event. The donor value is read BEFORE either write (immutability:
     input tensor is never mutated).
+
+    The numeric β vector is parameterisation-agnostic: in the Phase-2
+    resurrection hand-off the caller passes the operational per-expert
+    β^eff vector, so the returned both-slot value is the pre-floor target
+    0.85·β^eff_{j*}; the downstream loop applies t = max(1.0, returned) and
+    writes γ_i = γ_{j*} = logit((t − 0.1)/31.9) (wayfinder req-13/32).
     """
     donor = β_per_expert[j_star].item()
     if not isinstance(donor, float):
@@ -264,6 +278,20 @@ def resurrect_expert(
     Preconditions: `0 ≤ i, j_star < β_per_expert.shape[0]`; `i ≠ j_star`
     (spec scenario); `c_centroids.shape == (cfg.N_e, cfg.d_c)`;
     `cfg` MUST be `MVPConfig`.
+
+    Phase-2 operational hand-off (wayfinder req-13/32): pass the current
+    per-expert operational `β^eff` vector as `β_per_expert`; the returned
+    `β_per_expert_new` carries pre-floor `0.85·β^eff_{j*}` in both slots.
+    The downstream training loop must, in the same event before the next
+    forward/optimizer step, (i) sync `W_g/W_u/W_d` for expert i from donor
+    j_star with independent N(0, (1e-4)²) noise (same rule all matrices),
+    (ii) apply `t = max(1.0, returned[j_star])` to both slots and write
+    `γ_i = γ_{j*} = logit((t − 0.1)/31.9)` on the per-expert (N_e,) gamma
+    vector (phase-2 gradient-channel freeze does not block this hard
+    write), and (iii) clear expert-i weight AdamW state (exp_avg/exp_avg_sq/
+    step) and zero gamma state slices [i]/[j*] if state exists. The
+    canonical wrapper signature and return shape are unchanged; no
+    ExpertPool / optimizer container exists in `src/` (hand-off).
     """
     from decompmoe.config import MVPConfig  # local import to avoid cycle
     if not isinstance(cfg, MVPConfig):

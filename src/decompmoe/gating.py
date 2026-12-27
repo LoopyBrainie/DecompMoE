@@ -13,6 +13,12 @@ which is the ONLY routing equation in this module (numerical compositional
 guard in `tests/test_gating.py::test_forward_formula_strictness`).
 Sparse dispatch skips experts with no assigned tokens (`grad is None`); an
 empty shard is never dispatched (wayfinder Req 8).
+
+Arithmetic frame (wayfinder Req 8/13): routing-chain callers MUST run gating
+in float32; FP16 gating is unsupported because exp(-64) and clamp_min(1e-12)
+can underflow. In the float32 frame an all-(-inf) row returns a finite
+all-zero distribution. The Python primitives remain dtype-transparent;
+callers MUST promote inputs to float32 before calling them.
 """
 from __future__ import annotations
 

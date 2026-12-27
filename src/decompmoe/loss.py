@@ -20,6 +20,13 @@ micro-batches, f_i and P_i are global-batch statistics
 is forbidden (it differs by `N_e Σ_i Cov_b(f_i, P_i)`). Multi-layer
 aggregation is the arithmetic mean over layers, `(1/L) Σ_l`, not a sum
 (the `L = 4` sum would multiply the effective auxiliary weight by 4×).
+
+Arithmetic frame (wayfinder Req 12/13): L_CE, L_lb, L_sep and their
+reductions/statistics MUST execute in float32 (float64 only for explicitly
+declared accumulations; BF16/FP16 reduction is forbidden); callers MUST
+pass float32 tensors, under which L_total returns float32 loss parts. The
+Python primitives remain dtype-transparent; BF16/FP16 outputs are call-site
+contract violations.
 """
 from __future__ import annotations
 

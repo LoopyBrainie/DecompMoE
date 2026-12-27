@@ -588,10 +588,13 @@ def test_ct_decode_footprint_is_dtype_dependent() -> None:
     could not fail for the scenario it described. Asserting transparency across
     dtypes does fail if `extract_C` ever starts casting.
 
-    An earlier revision of this change pinned `float32` into the spec as a
-    normative MUST. That pin was withdrawn: no spec statement establishes a
-    compute dtype for `C_t`, and it contradicted req-18's BF16 regime
-    (`W_proj ≈ 64 KB in BF16`). Deriving the element type is a hand-off.
+    Change `specify-expert-lifecycle-and-precision` (A4-03) now pins the
+    production routing chain to float32 (`wayfinder` req-5/13/18): callers
+    promote BF16/FP16 stored inputs and `W_proj` to float32 before
+    `extract_C`, while `W_proj` BF16 remains an inference/storage footprint.
+    This test still guards the primitive's dtype transparency; that is a
+    low-level property, not a licence to run the production routing chain in
+    reduced precision.
     """
     cfg = config.MVPConfig()
     torch.manual_seed(0)

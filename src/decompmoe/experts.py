@@ -5,6 +5,10 @@ Each `SwiGLUExpert` is a Llama-style SwiGLU FFN:
 parameterized by 3 · d_model · d_ffn learnable weights, with no C-derived
 injection (the geometric routing chain does not touch the expert body).
 
+Initialization contract (wayfinder req-9 / skeleton req-10): W_g, W_u, W_d
+are independent i.i.d. N(0, 0.02²) (std 0.02). No depth-dependent 0.02/√(2L)
+rescaling is adopted in the frozen MVP (deferral).
+
 `ExpertPool` is a thin container for the N_e experts — it has NO shared
 expert slot (A5-2 decision; CLAUDE.md §6 hard constraint).
 """
@@ -22,6 +26,12 @@ class SwiGLUExpert(nn.Module):
 
     Weights follow `nn.Linear` convention: W_g, W_u ∈ R^{d_ffn × d_model},
     W_d ∈ R^{d_model × d_ffn}. Forward: `((silu(x @ W_g.T) ⊙ x @ W_u.T)) @ W_d.T`.
+
+    Initialization (wayfinder req-9): W_g, W_u, W_d are independent i.i.d.
+    N(0, 0.02²); no depth-dependent residual-variance rescaling is adopted
+    in the frozen MVP (deferral). Weights are initialized in FP32 and may
+    be stored BF16 for inference; expert forward/backward may run under
+    BF16 AMP, while the routing chain stays FP32 (wayfinder req-13/18).
     """
 
     def __init__(self, cfg: MVPConfig) -> None:

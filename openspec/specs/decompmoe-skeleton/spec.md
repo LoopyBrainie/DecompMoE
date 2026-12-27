@@ -170,6 +170,9 @@ The package SHALL provide `canonical_voronoi_angle(num_experts: int, signature_d
 
 The package SHALL provide `extract_C(K, V, proj_W_K, proj_W_V, proj_b, *, H_kv, d_c, eps=1e-6) -> Tensor` implementing the spec's exact four-step pipeline: (1) per-head projection `z^{l,h} = proj_W_K^{l,h} · k^{l,h} + proj_W_V^{l,h} · v^{l,h} + proj_b^{l,h}`; (2) per-head spherical projection; (3) cross-head mean with `1/H_kv` factor; (4) final spherical projection. The `K` argument is the **post-RoPE** key tensor and `V` the attention value, identical in training, Prefill and Decode (`wayfinder` `#req-5`, `#req-16`, `#req-17`); `extract_C` itself MUST NOT call `.detach()` on `K` or `V` — the detach boundary for router losses lives at the router entry (`BlockAdapter.forward_residual(x, K, V)`, req-4, `wayfinder` `#req-6`). The pipeline SHALL be fully differentiable (D-path, no Straight-Through Estimator; no `.detach()` between intermediate tensors), including with respect to `K` and `V`. **Hand-off note**: `extract_C` is the executable producer here; the `BlockAdapter.forward_residual` entry and route remain Protocol-only in `src/` (formalize-only, `CLAUDE.md` §7).
 
+
+**Arithmetic frame (routing-chain FP32 isolation)**: production routing-chain calls to `extract_C` MUST promote `K`, `V`, `proj_W_K`, `proj_W_V`, `proj_b` to float32 before step (1), run with autocast disabled, and return `C` in float32; BF16/FP16 stored inputs are not valid routing-chain compute dtypes (`wayfinder` `#req-5`). The primitive itself remains dtype-transparent; this frame binds the call site/producer. **Hand-off note**: no route producer exists beyond `extract_C` in `src/`; callers bind the frame.
+
 #### Scenario: Output shape on unit sphere
 - **WHEN** `K ∈ R^{B × H_kv × N × d_k}` and `V ∈ R^{B × H_kv × N × d_k}` are fed in
 - **THEN** `C ∈ R^{B × N × d_c}` and `‖C_t‖₂ = 1` for every token (within `1e-5`), **provided the degenerate regime is excluded** — i.e. provided the **cross-head mean** `z̄_t^l = (1/H_kv) · Σ_h ẑ^{l,h}` satisfies `‖z̄_t^l‖₂ ≥ ε` with `ε = 1e-6` (req-19). This precondition is normative, not a caveat, and it MUST be stated on the **mean** rather than on the per-head terms: step 4 divides by `max(‖z̄‖₂, ε)`, so the quantity that decides the output norm is `‖z̄‖₂`, not any individual `‖z^{l,h}‖₂`. Conditioning on the per-head norms is **insufficient** — at `H_kv = 8` with four heads projecting to `+e₀` and four to `−e₀` (all `‖z^{l,h}‖₂ = 1.0`, so the per-head form of this precondition is satisfied) the mean is exactly `0` and `extract_C` returns `‖C_t‖₂ = 0.0`, violating this Scenario's own `‖C_t‖₂ = 1` bound. The per-head sub-epsilon regime `0 < ‖z^{l,h}‖₂ < ε` named in req-19 remains a separate, sufficient-to-violate case, and is subsumed by the mean form. This Scenario previously asserted unit norm **unconditionally**, which contradicted req-19; an earlier revision of this same correction conditioned on the per-head norms and was still falsifiable, which is why the condition is now on `z̄`.
@@ -189,7 +192,6 @@ The package SHALL provide `extract_C(K, V, proj_W_K, proj_W_V, proj_b, *, H_kv, 
 #### Scenario: extract_C keeps K/V differentiable and takes post-RoPE K
 - **WHEN** `extract_C` is called directly with `K`, `V` requiring grad (post-RoPE `K`, as in training and inference)
 - **THEN** the gradient w.r.t. `K` and `V` is non-zero and finite (no `.detach()` inside `extract_C`), and the router-entry detach boundary of `wayfinder` `#req-6` is enforced by the caller (`BlockAdapter.forward_residual`), not by this pure function
-
 <a id="req-8"></a>
 
 ### Requirement: Isotropic Squared-Chord Distance And Logit
@@ -214,6 +216,9 @@ The package SHALL provide `squared_chord(C, c_i) -> Tensor = 1 − Cᵀc_i` and 
 
 The package SHALL provide `topk_mask_with_neg_inf(logits, k) -> Tensor` masking non-top-k entries with `−float("inf")` (NOT a large finite negative). It SHALL provide `local_softmax(masked_logits) -> Tensor` that exponentiates only over the non-`-inf` entries and normalizes so `Σ_i p_i == 1` over the active set. The forward equation `x_out = h + Σ_{i ∈ I_k} p_i · Expert_i(m)` with `m = Norm(h)` (`Norm` the Pre-Norm of `wayfinder` `#req-3`: `ffn_norm` in the replace topology, or independent `moe_norm` in the after-Dense-FFN topology; `wayfinder` `#req-8`) SHALL be the ONLY routing equation present in the `gating` module (numerical compositional guard in `tests/test_gating.py::test_forward_formula_strictness`). Sparse dispatch SHALL skip experts with no assigned tokens (`grad is None`; no empty-shard dispatch, `wayfinder` `#req-8`). **Hand-off note**: no `route()` producer exists in `src/` (formalize-only, `CLAUDE.md` §7).
 
+
+**Arithmetic frame**: routing-chain callers MUST execute `topk_mask_with_neg_inf` and `local_softmax` in float32, and `local_softmax` MUST return a finite all-zero row for an all-`-inf` row (using the row-max shift and float32 `clamp_min(1e-12)` denominator); FP16 gating is NOT supported. The Python primitives remain dtype-transparent; callers MUST promote inputs to float32 before calling them. **Hand-off note**: the routing-chain caller binds this frame.
+
 #### Scenario: Sentinel is −inf
 - **WHEN** `topk_mask_with_neg_inf(logits, k=2)` is applied
 - **THEN** non-top-k entries are exactly `-float("inf")` (verified via `torch.isinf` + sign check)
@@ -229,12 +234,14 @@ The package SHALL provide `topk_mask_with_neg_inf(logits, k) -> Tensor` masking 
 #### Scenario: empty expert is skipped, not dispatched as an empty shard
 - **WHEN** the top-k active set assigns zero tokens to expert `i` in a batch
 - **THEN** dispatch skips `Expert_i` so its parameters keep `grad is None`; a zero-gradient tensor from an empty shard MUST NOT be attached (AdamW decoupled weight decay would drift the weights)
-
 <a id="req-10"></a>
 
 ### Requirement: Standard SwiGLU Expert With No Shared Branch
 
 The package SHALL provide `SwiGLUExpert(cfg) -> nn.Module` whose `forward(x)` computes `(SiLU(x W^g) ⊙ x W^u) W^d`. The `SwiGLUExpert` forward signature SHALL accept ONLY `x` (no `C`, no `c_i`, no router-derived signal). The package SHALL provide `ExpertPool(cfg) -> nn.Module` whose only public attribute is `experts: nn.ModuleList[SwiGLUExpert]` — NO `shared` attribute, NO shared-expert slot, NO plain-Python `list` (the container MUST be `nn.ModuleList` so `ExpertPool.parameters()` reaches the per-expert `W^g, W^u, W^d`). `ExpertPool(MVPConfig())` MUST satisfy `sum(p.numel() for p in pool.parameters()) == N_e · 3 · d_model · d_ffn == 16 · 6_291_456 == 100_663_296` exactly. The `experts` module SHALL NOT import `torch.utils.cpp_extension` or `triton`. (Restates master `wayfinder` Req 9 Standard SwiGLU FFN Expert and `wayfinder` Req 21 No Shared Expert (Pure Geometric Routing); it is not a verbatim copy.)
+
+
+**Initialization distribution**: `SwiGLUExpert` MUST initialize each of `W_g`, `W_u`, `W_d` with independent i.i.d. Gaussian entries of mean `0` and standard deviation `0.02` (`N(0, 0.02²)`), independently across the three matrices; no depth-dependent `0.02/√(2L)` rescaling is adopted in MVP (deferral). `SwiGLUExpert` implements this distribution.
 
 #### Scenario: Parameter count per expert
 - **WHEN** `SwiGLUExpert(MVPConfig()).parameters()` is summed
@@ -255,7 +262,6 @@ The package SHALL provide `SwiGLUExpert(cfg) -> nn.Module` whose `forward(x)` co
 #### Scenario: No custom kernel import
 - **WHEN** `experts.py` is grepped for `cpp_extension` and `triton`
 - **THEN** zero matches
-
 <a id="req-11"></a>
 
 ### Requirement: Loss Composition With Staged Lambda
@@ -297,6 +303,9 @@ The package SHALL provide `L_total(task_logits, targets, f_per_expert, p_per_exp
 ### Requirement: Five Numerical Safeguard Helpers
 
 The package SHALL provide five standalone helpers in `safeguards.py`: (1) `clip_global_grad_norm_(params, max_norm: float = 1.0) -> float` returning the pre-clip norm as a `float` (NOT `Tensor` — code-review N6 fix: `src/decompmoe/safeguards.py::clip_global_grad_norm_` returns `float(pre_clip_norm.item() ...)`); (2) `nan_ladder(consecutive_nan) -> tuple[str, float, bool]` returning `(action, lr_scale, halt)` where `action ∈ {"skip", "div_lr_10", "halt"}` for counts `(1, 3, 10)` respectively; (3) `should_resurrect(f_history, current_step, last_resurrection_step, *, N_e, consec=DEAD_EXPERT_CONSEC_STEPS, rate_limit_steps=RESURRECTION_RATE_LIMIT_STEPS, threshold=None) -> set[int]`; when `threshold=None`, the implementation calls `_dead_expert_threshold(N_e) = 1/(2·N_e)` to derive the effective threshold (at MVP `N_e = 16`, this yields `1/32`); (4) `beta_saturation_warning(β_per_expert: Tensor) -> bool` returning `True` when any `β_i > BETA_SATURATION_WARN = 30.4` (= `0.95 · BETA_MAX = 0.95 · 32`) — there is NO `β_max` parameter (code-review N7 fix: `src/decompmoe/safeguards.py::beta_saturation_warning` signature has no `β_max`; the warning threshold is sourced from the module-level `BETA_MAX` constant via `BETA_SATURATION_WARN: Final[float] = 0.95 * BETA_MAX`); (5) `loss_spike_defense(L_task: float, L_task_ema: float, phase: int, ratio: float = LOSS_SPIKE_RATIO) -> bool` returning `True` when `phase ≥ 3 and L_task > ratio · L_task_ema` — there is NO `*` keyword-only separator before `ratio` (code-review N8 fix: `src/decompmoe/safeguards.py::loss_spike_defense` defines `ratio: float = LOSS_SPIKE_RATIO` as POSITIONAL_OR_KEYWORD); the function ONLY returns the boolean — the LR-scaling action (`LR × LOSS_SPIKE_LR_SCALE = LR × 0.8`) is the CALLER's responsibility (the function emits a "should scale" signal, not the scaling itself). The dead-expert threshold `1/(2·N_e)` replaces the previous hardcoded `1/128` (which was the `N_e=64` instantiation of the same `1/(2·N_e)` rule); at MVP `N_e = 16` this evaluates to `1/32`. The constants `DEAD_EXPERT_CONSEC_STEPS = 200`, `RESURRECTION_RATE_LIMIT_STEPS = 1000`, `LOSS_SPIKE_RATIO = 2.5`, `LOSS_SPIKE_LR_SCALE = 0.8`, `BETA_SATURATION_WARN = 30.4`, `BETA_SATURATION_HALVE = 28.8` are `Final[int]` / `Final[float]` module-level constants (see `src/decompmoe/safeguards.py` 的模块级 `Final` 常量块（`BETA_SATURATION_WARN` / `DEAD_EXPERT_CONSEC_STEPS`）`); the spec references the constant identifiers rather than literal values. The standard step order SHALL be: `Backward → clip_grad_norm(1.0) → optimizer.step() → CentroidDriver.step()` (asserted via documented ordering constant `STEP_ORDER`); the final stage is aligned with `CentroidDriver.step()` — in Phase 4 it is `CentroidDriver(PROJECTED_SGD).step(...)` (Projected SGD + L2 re-projection), and after it the caller MUST explicitly set `c_i.grad = None` because `c_i` is not registered in AdamW and `optimizer.zero_grad()` does not cover it. The ordering constant `STEP_ORDER = ("backward", "clip_grad_norm", "optimizer_step", "centroid_driver_step")` describes **one optimizer step**: under gradient accumulation over `G` micro-batches the `backward` phase spans all `G` micro-batch backward passes while `clip_grad_norm_`, `optimizer_step`, `centroid_driver_step`, and the `L_task` EMA each execute once per optimizer step (`wayfinder` `#req-13`); per-micro-batch EMA updates are forbidden (at `G = 32` they collapse the Phase 3 `0.99` inertia to `0.99^{32} ≈ 0.72498`). **Hand-off note**: no accumulation loop or optimizer-step runner exists in `src/` (formalize-only, `CLAUDE.md` §7); this clause binds the downstream training loop.
+
+
+**AMP boundary**: only BF16 AMP is supported (experts/attention may run BF16); `GradScaler` MUST NOT be used, and `nan_ladder(1)`'s `skip` action performs `zero_grad` only with no scaler decay. Routing-chain tensors remain FP32 (`wayfinder` `#req-13`). **Hand-off note**: no AMP/training loop exists in `src/`; this binds the downstream training loop.
 
 **Source:** `wayfinder/tickets/A6a-2.md` (initial A6a-2 design intent); change `fix-openspec-doc-bugs` design.md (Decision 7 — threshold parameterization `1/(2·N_e)`); signature mirrors `src/decompmoe/safeguards.py:71-80` at commit `d3689a1`. The `nan_ladder` action Literal member `div_lr_10` (formerly `halve_lr` before archived change `2026-09-13-fix-nan-ladder-action-name-and-loss-spike-test-coverage`) carries the `lr_scale = 0.1` value (LR ÷ 10 per `wayfinder Req 13 Numerical Safeguards (#req-13)` wording, NOT LR ÷ 2 as the legacy name suggested); renaming aligns action name with actual scaling math.; change `2026-09-29-fix-b10-b11-b12-test-guard-fidelity` design.md (Decision 1 — rate-limit boundary pinned: guard defers iff `Δ < R`; `Δ = R` is not deferred; window-partition claim withdrawn as false), change `specify-phase-lifecycle-and-param-groups` design.md (Decision 2)
 
@@ -362,7 +371,6 @@ The package SHALL provide five standalone helpers in `safeguards.py`: (1) `clip_
   **Notational pin on `f_i^avg`** (wayfinder Req 13): the superscript `avg` is **NOT** "averaged over the 200-step window". It denotes **averaged across experts** (i.e., `f_i` is itself the per-expert routing fraction, an average across tokens within the batch, normalized to sum to 1 across all `N_e` experts at each step). The trigger condition reads in unambiguous form: "the per-expert routing fraction `f_i` (already a cross-expert average within a single step) stays below `1/(2·N_e)` for 200 consecutive steps". The "200 consecutive steps" temporal qualifier pins the per-step reading; a windowed temporal mean would require the qualifier "for 200 steps on average", which the wayfinder Req 13 wording does not contain. Cross-reference: wayfinder Req 13's `f_i^avg` notation is used identically in the `R_H` formula `R_H = −(1/ln N_e) · Σ_i f_i · ln f_i` (wayfinder Req 20 metric definition) where `f_i` is unambiguously a per-step per-expert fraction; the same notation must carry the same meaning in Req 13 (Five-Phase Schedule State Machine)'s `f_i^avg < 1/(2·N_e)` trigger.
 
   **Open follow-up**: a future ticket adopting avg-window semantics would re-evaluate the trigger condition as `flag_avg(i)` above, and MUST update spec + code + the `test_should_resurrect_current_per_step_semantic_pinned` guard test atomically; the existing guard test in `tests/test_safeguards.py` continues to pin the current per-step behavior.
-
 <a id="req-13"></a>
 
 ### Requirement: Five-Phase Schedule State Machine
@@ -556,6 +564,7 @@ The package SHALL provide `spherical_l2_normalize(z, eps=1e-6) -> Tensor` return
 
 ---
 
+**Routing-chain frame note**: the per-dtype bounds in this Requirement are **primitive-level** statements; the production geometric routing chain MUST call this primitive in float32 only (the routing-chain FP32 frame of `wayfinder`), with BF16/FP16 storage promoted to float32 first. BF16/FP16 bounds do NOT authorize reduced-precision routing.
 <a id="req-20"></a>
 
 ### Requirement: Beta Parameterization Operational Domain — D1 Module-Level Constants
@@ -565,6 +574,9 @@ The package SHALL provide `inverse_temperature(gamma) -> Tensor` implementing th
 **`beta_effective` signature is exactly 3 REQUIRED positional args `(gamma, phase, step)` plus one optional 4th positional arg `total_steps` (default `100_000`)** — there is no `cfg` keyword-only parameter; `phase_beta_max` likewise takes `(phase, step, total_steps = 100_000)`, and the pinned phase windows (`[6_000, 26_000)` / `[26_000, 56_000)` / the `55_999` boundary) are the `total_steps = 100_000` ones — a call with `total_steps ≠ 100_000` moves the ramp windows and MUST NOT be described by those pins. Per `design.md` Decision 1, the algorithmic constants `β_min = 0.1` and `β_max = 32` live as module-level `Final[float]` in `decompmoe/beta.py` (not in MVPConfig and not threaded through `cfg`). The signature intentionally avoids `cfg` to keep the call site focused on the schedule / phase decision and to avoid the indirection cost of looking up constants that are already canonically placed. The three constants `31` (Phase 4 span), `31.9` (parameterization span), and `1.0` (Phase 4 floor) likewise live in `decompmoe/beta.py`.
 
 **Hand-off note**: no gating/forward producer exists in `src/` for the per-expert `gamma` vector (formalize-only, `CLAUDE.md` §7); `inverse_temperature` / `beta_effective` are the module-level producers and the per-expert forward/backward path binds the downstream implementation.
+
+
+**Arithmetic frame**: the differentiable `inverse_temperature(gamma)` / `phase4_inverse_temperature(gamma)` path, `gamma`, `β^param`, `β^eff`, and the `local_softmax` logits MUST execute in float32; BF16/FP16 routing beta arithmetic is NOT supported (`wayfinder` `#req-13`). **Hand-off note**: routing-chain callers bind this frame.
 
 #### Scenario: Parameterization endpoints
 
@@ -591,7 +603,6 @@ The package SHALL provide `inverse_temperature(gamma) -> Tensor` implementing th
 - **THEN** it MUST raise `ValueError` whose message names `gamma_reset_for_phase4`
 - **AND WHEN** called at in-domain points such as `2.0`, `8.0`, `16.0`, `31.0`
 - **THEN** the returned value MUST equal `ln((beta_p3 − 1)/(32 − beta_p3))` within `abs=1e-12`
-
 <a id="req-21"></a>
 
 ### Requirement: Frozen MVP Hyperparameter Set — D1 Geometric-Only Fields
