@@ -148,8 +148,9 @@ def phase_beta_max(phase: int, step: int, total_steps: int = _DEFAULT_TOTAL) -> 
 def gamma_reset_for_phase2() -> float:
     """γ reset value placed at Phase-2 entry: exactly `0.0`.
 
-    Rationale (Spec Req 24 "Phase-2 entry γ reset saturates the operational
-    clamp" Scenario, per change `2026-10-04-phase2-gamma-reset-ramp-closure`
+    Rationale (Spec Req 24
+    "Phase-2 entry γ reset saturates the operational clamp (float32 frame)"
+    Scenario, per change `2026-10-04-phase2-gamma-reset-ramp-closure`
     design.md Decision 3; Phase-3 scope updated by change
     `fix-phase3-beta-learning-and-phase4-reset`):
 

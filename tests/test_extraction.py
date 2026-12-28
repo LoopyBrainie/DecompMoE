@@ -489,7 +489,10 @@ def test_empty_cell_preserves_centroid() -> None:
     `test_empty_cell_preserves_centroid` (L341-343). The driver MUST NOT
     use `.clamp_min(epsilon)` as a denominator in the empty-cell branch;
     when `n_i = 0`, `m_i` must default to the previous centroid `c_i^(t-1)`
-    so `c_i^(t+1) == c_i^(t)` element-wise within FP tolerance.
+    so `c_i^(t+1) == c_i^(t)` element-wise within FP tolerance. The
+    `.clamp_min(ε)` denominator ban is observed separately by
+    `test_centroid_driver_masked_mean_sub_1e_6_band` and
+    `test_centroid_driver_denominator_rejects_clamp_min`.
     """
     torch.manual_seed(0)
     from decompmoe.extraction import CentroidDriver, Phase
@@ -563,6 +566,38 @@ def test_empty_cell_mean_selection_is_structural() -> None:
     assert found, (
         "actual: CentroidDriver.step no longer selects m_i = c_i^(t-1) for empty "
         "cells (req-18); the masked-mean clause became unmeasurable"
+    )
+
+
+def test_centroid_driver_denominator_rejects_clamp_min() -> None:
+    """req-18: the CentroidDriver denominator MUST NOT use clipped floors.
+
+    The spec explicitly forbids a clamped-epsilon denominator inside the
+    `(0, 1)` soft-mass band (`decompmoe-skeleton` Scenario `Sub-unit soft
+    mass uses n_i as the denominator`): `n_i` itself must be the denominator
+    wherever `n_i > 0`. This is a source-structure guard because a
+    `clamp_min(1e-6)` mutation is invisible to the `n_i >= 1` fixtures, and
+    the semantic ban covers all clamped-floor spellings (`clamp`, `clamp_min`,
+    `maximum`, `minimum`), not just one method name. AST parsing ignores
+    comments, so the explanatory prose in `CentroidDriver.step` does not
+    trigger it.
+    """
+    from decompmoe.extraction import CentroidDriver
+
+    src = textwrap.dedent(inspect.getsource(CentroidDriver.step))
+    tree = ast.parse(src)
+    forbidden = {"clamp", "clamp_min", "clamp_max", "maximum", "minimum"}
+    clamp_calls = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Attribute) and node.func.attr in forbidden:
+            clamp_calls.append(ast.unparse(node))
+        elif isinstance(node.func, ast.Name) and node.func.id in forbidden:
+            clamp_calls.append(ast.unparse(node))
+    assert clamp_calls == [], (
+        f"actual={clamp_calls}; CentroidDriver.step's denominator MUST NOT use "
+        "a clamped floor (spec forbids it; it under-scales m_i for 0 < n_i < 1)"
     )
 
 
@@ -805,24 +840,31 @@ def test_phase_4_sgd_near_zero_candidate_fallback() -> None:
 
     Spec: skeleton "Centroid Four-Phase Lifecycle Driver" + Scenario
     `Phase-4 SGD with near-zero candidate falls back to c_i^(t)`.
-    Construct `grad[i] = centroids[i] / eta` so that
-    `centroids[i] − eta · grad[i] = 0` (norm < 1e-9), verifying
-    `c_i^(t+1) == c_i^(t)` element-wise (Invariant #4 applies to the
-    full P4 path, not only to EMA branches).
+    The fixture is structural, not a floating-point coincidence: `eta = 0.5`
+    and `grad[0] = 2.0 · centroids[0]` are powers of two, so
+    `eta · grad[0] = c_0` bit-exactly and `centroid_0 − eta · grad_0 =
+    0.0` for every seed (measured 200/200 seeds; the old `eta = 1e-2`
+    construction triggered in only 59/200 seeds).
     """
     torch.manual_seed(0)
     from decompmoe.extraction import CentroidDriver, Phase
 
     N_e, d_c = 4, 8
     centroids = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
+    eta = 0.5
     grad = torch.zeros(N_e, d_c)
-    grad[0] = centroids[0] / 1e-2
+    grad[0] = 2.0 * centroids[0]
+    candidate0 = centroids[0] - eta * grad[0]
+    assert torch.equal(candidate0, torch.zeros_like(candidate0)), (
+        f"actual={float(candidate0.abs().max())!r} (max|Δ|); construction must "
+        "be bit-exact zero"
+    )
     out = CentroidDriver(Phase.PROJECTED_SGD).step(
-        centroids, torch.zeros(1, d_c), torch.zeros(1, N_e), grad=grad, eta=1e-2
+        centroids, torch.zeros(1, d_c), torch.zeros(1, N_e), grad=grad, eta=eta
     )
     assert torch.equal(out[0], centroids[0]), (
-        "Invariant #4 fallback: c_0^(t+1) == c_0^(t) when "
-        "candidate norm < 1e-9"
+        f"actual={(out[0] - centroids[0]).abs().max().item()!r} (max|Δ|); "
+        "Invariant #4 fallback: c_0^(t+1) == c_0^(t) when candidate norm < 1e-9"
     )
     # Healthy rows (grad=0) MUST pass through normalize unchanged:
     # candidate = centroids[i] − 0 = centroids[i], then

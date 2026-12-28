@@ -253,6 +253,62 @@ def test_centroid_driver_masked_mean_below_unit_soft_mass() -> None:
     )
 
 
+def test_centroid_driver_masked_mean_sub_1e_6_band() -> None:
+    """req-18: `m_i` is the masked mean inside the sub-`1e-6` soft-mass band.
+
+    Spec: skeleton "Centroid Driver Semantic Invariants" + Scenario
+    `Sub-unit soft mass uses n_i as the denominator`.
+    The `(0, 1)` band already has a witness at `n_0 = 0.375`; this test pins
+    the lower band `0 < n_i < 1e-6`, where `n_i.clamp_min(1e-6)` is NOT a
+    no-op and under-scales `m_i` by the factor `n_i / 1e-6`. The fixture uses
+    the exact binary fraction `p = 2**-21 = 4.76837158203125e-07`, so `n_0`
+    lies in the band by construction, independent of any seed.
+    """
+    torch.manual_seed(0)
+    T, N_e, d_c = 4, 3, 5
+    mask = torch.zeros(T, N_e)
+    mask[0, 0] = 2.0**-21                    # n_0 = 4.768e-07 -> sub-1e-6 band
+    mask[0, 1] = 0.5                         # n_1 = 2.0    -> unchanged
+    mask[1, 1] = 0.5
+    mask[2, 1] = 1.0
+    # n_2 = 0 -> empty cell; expert 2 keeps its previous centroid.
+
+    n_i = mask.sum(dim=0)
+    assert float(n_i[0]) == 2.0**-21, (
+        f"actual=fixture precondition: n_0 must be exactly 2**-21, got {n_i[0]!r}"
+    )
+    assert float(n_i[1]) >= 1.0, (
+        f"actual=fixture precondition: n_1 must be at least 1, got {n_i[1]!r}"
+    )
+    assert float(n_i[2]) == 0.0, (
+        f"actual=fixture precondition: n_2 must be exactly 0, got {n_i[2]!r}"
+    )
+
+    centroids = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
+    X = torch.randn(T, d_c)
+    alpha = 0.90
+
+    out = CentroidDriver(Phase.EMA_090).step(centroids, X, mask=mask)
+
+    # Closed form written out per expert (same structure as the sibling test).
+    mean0 = (mask[:, 0].unsqueeze(-1) * X).sum(dim=0) / n_i[0]
+    expected0 = torch.nn.functional.normalize(
+        alpha * centroids[0] + (1.0 - alpha) * mean0, dim=-1
+    )
+    delta0 = float((out[0] - expected0).abs().max())
+    assert torch.allclose(out[0], expected0, atol=1e-6, rtol=0.0), (
+        f"actual={delta0!r} (max|out[0] - closed form|); expert 0 "
+        f"(n_0 = 2**-21) is not the masked mean "
+        f"`Σ_t p_t,0 x_t / Σ_t p_t,0` (req-18). A clamp_min(1e-6) denominator "
+        f"under-scales m_0 by the factor n_0 / 1e-6 = "
+        f"{float(n_i[0]) / 1e-6!r}."
+    )
+    assert torch.equal(out[2], centroids[2]), (
+        f"actual={out[2]!r}; expert 2 (n_2 = 0) moved; Invariant 1 requires "
+        "bit-exact preservation of the previous centroid"
+    )
+
+
 def test_empty_cell_falls_back_to_the_previous_centroid() -> None:
     """req-18 Invariant 1: when `n_i = 0`, `m_i` MUST be the previous `c_i^(t-1)`.
 

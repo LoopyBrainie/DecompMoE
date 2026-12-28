@@ -1424,16 +1424,19 @@ def test_versine_voronoi_closed_form() -> None:
 
 
 # ---------------------------------------------------------------------------
-# max(‖z‖, ε) formula monotonicity (skeleton spec Req "Spherical L2
-# Normalization" Scenario "Output norm bounded by [1 − 2ε, 1]").
+# max(‖z‖, ε) formula monotonicity (skeleton spec Requirement
+# "Spherical L2 Normalization — max(…z…, ε) Formula", Scenario
+# "Output norm equals 1.0 for `‖z‖₂ ≥ ε` (and 0 for `z = 0`)": the prior
+# "[1 − 2ε, 1]" interval bound is obsolete).
 # ---------------------------------------------------------------------------
 
 
 def test_sphere_norm_clipped_to_one_in_z_norm() -> None:
     """`spherical_l2_normalize` output norm is `1.0` for `‖z‖₂ ≥ ε`, `0` for `z = 0`.
 
-    Spec: skeleton "Spherical L2 Normalization" Scenario "Output norm
-    bounded by [1 − 2ε, 1]". The new formula `z / max(‖z‖₂, ε)` yields:
+    Spec: skeleton Requirement "Spherical L2 Normalization — max(…z…, ε)
+    Formula", Scenario "Output norm equals 1.0 for `‖z‖₂ ≥ ε` (and 0 for
+    `z = 0`)": the new formula `z / max(‖z‖₂, ε)` yields:
     - `z = 0` → `0 / ε = 0` (finite)
     - `‖z‖₂ ≥ ε` → `‖out‖₂ = ‖z‖₂ / ‖z‖₂ = 1.0` exactly (clamped to 1)
     Verified for `‖z‖₂ ∈ {0.0, 0.5, 1.0, 2.0, 5.0}` → `‖out‖₂` follows

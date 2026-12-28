@@ -603,6 +603,13 @@ def test_ur_rejects_inputs_with_no_time_axis() -> None:
     with pytest.raises(ValueError, match=r"only \(N_e,\) and \(T, N_e\) inputs"):
         metrics.UR([torch.zeros(2, 3, 16)])
     # 1-D and 2-D remain the accepted shapes.
+    # Out-of-domain degenerate inputs: a routing-frequency vector satisfies
+    # Σf = 1, so `torch.zeros(...)` (Σf = 0) is outside the routing domain.
+    # `UR` is not a spec-anchored closed-form numerical claim here: the
+    # indicator closed form `(1/N_e) · |{i : f_i > 0}|` contains no positive
+    # entry and evaluates to the exact bit value 0.0. The bare `==` pins that
+    # exact zero (no rounding, no tolerance), so the float-approx rule for
+    # spec-anchored closed forms does not apply.
     assert float(metrics.UR(torch.zeros(16))) == 0.0
     assert float(metrics.UR(torch.zeros(4, 16))) == 0.0
 

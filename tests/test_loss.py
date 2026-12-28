@@ -18,8 +18,8 @@ def test_load_balance_alpha_fixed() -> None:
     """α == 0.01 (Switch-style) AND closed forms: uniform f = P = 1/16 →
     L_lb_raw == 1.0 and L_lb == 0.01 exact.
 
-    Spec: skeleton "Loss Composition With Staged Lambda", Scenarios
-    "L_lb closed form on uniform routing" + "Alpha pinned to 0.01":
+    Spec: skeleton "Loss Composition With Staged Lambda", Scenario
+    "Alpha pinned to 0.01":
     L_lb_raw = N_e · Σ_i f_i·P_i = 16 · 16 · (1/16)² = 1.0.
     """
     torch.manual_seed(0)
@@ -386,8 +386,9 @@ def test_sep_formula_orthonormal_degenerate() -> None:
     """Orthonormal basis → L_sep == 0.0 (DEGENERATE boundary case).
 
     Spec: skeleton "Loss Composition With Staged Lambda", Scenario
-    "L_sep closed form degenerate boundary": for an orthonormal centroid
-    set, ‖CᵀC‖_F² == N_e exactly, so the numerator vanishes identically.
+    "L_sep closed form" (orthonormal-basis degenerate boundary): for an
+    orthonormal centroid set, ‖CᵀC‖_F² == N_e exactly, so the numerator
+    vanishes identically.
     """
     N_e, d_c = 16, 16
     c = torch.eye(N_e, d_c)

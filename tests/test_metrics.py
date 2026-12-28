@@ -784,3 +784,67 @@ def test_active_flops_parity_reparameterization_closed_form() -> None:
     moe = 8 * cfg.d_model**2 + k * 6 * cfg.d_model * d_ffn_expert
     dense = 8 * cfg.d_model**2 + 6 * cfg.d_model * d_ffn_dense
     assert moe == dense == 33_554_432, f"actual_moe={moe}, actual_dense={dense}"
+
+
+def test_R_H_n_less_than_two_raises_value_error() -> None:
+    """Implementation-pinned degenerate branch: `R_H` raises for `n < 2`.
+
+    No per-branch spec clause pins the exception; the `[0, 1]` range is only
+    defined for `n >= 2` because normalisation needs `log(n) > 0`. This test
+    pins the current contract (ValueError with the documented message).
+    """
+    with pytest.raises(ValueError, match=r"R_H: n must be >= 2"):
+        metrics.R_H(torch.tensor([1.0]))
+    with pytest.raises(ValueError, match=r"R_H: n must be >= 2"):
+        metrics.R_H(torch.empty(0))
+    valid = metrics.R_H(torch.tensor([0.5, 0.5])).item()
+    assert valid == pytest.approx(1.0, abs=1e-6), (
+        f"actual={valid!r}; R_H([0.5, 0.5]) must be 1.0, proving the raise is "
+        "specific to the degenerate dimension"
+    )
+
+
+def test_D_chord_fewer_than_two_centroids_returns_zero() -> None:
+    """Implementation-pinned degenerate branch: `D_chord` returns 0 for `N_e < 2`.
+
+    No per-branch spec clause pins this; the pairwise mean over an empty pair
+    set is guarded by an explicit early return of the scalar zero sentinel.
+    """
+    for c in (torch.tensor([[1.0, 0.0]]), torch.empty(0, 2)):
+        r = metrics.D_chord(c)
+        assert r.item() == pytest.approx(0.0, abs=1e-12), (
+            f"actual={r.item()!r}; D_chord with N_e={c.shape[0]} must return 0.0"
+        )
+        assert r.ndim == 0, f"actual ndim={r.ndim}; expected scalar"
+        assert torch.isfinite(r), f"actual={r!r}; expected finite"
+
+
+def test_MCI_zero_tokens_raises_value_error() -> None:
+    """Implementation-pinned degenerate branch: `MCI` raises for `T_n <= 0`.
+
+    The valid control `MCI(torch.eye(4))` is the spec Scenario "MCI closed-form
+    on uniform token distribution" (`|T| = d_c`), which pins the value 1.0 at
+    `abs=1e-12`.
+    """
+    with pytest.raises(ValueError, match=r"MCI: degenerate input \(T_n=0\)"):
+        metrics.MCI(torch.empty(0, 4))
+    valid = metrics.MCI(torch.eye(4)).item()
+    assert valid == pytest.approx(1.0, abs=1e-12), (
+        f"actual={valid!r}; MCI(identity tokens) must be 1.0, proving the raise "
+        "is specific to the degenerate token count"
+    )
+
+
+def test_CG_empty_gradient_returns_zero() -> None:
+    """Implementation-pinned degenerate branch: `CG` returns scalar zero.
+
+    `torch.linalg.norm` of an empty gradient is also 0.0, so this test pins
+    the current branch output (0-d scalar zero) rather than discriminating the
+    early return from the fallback expression.
+    """
+    r = metrics.CG(torch.empty(0))
+    assert r.item() == pytest.approx(0.0, abs=1e-12), (
+        f"actual={r.item()!r}; CG(empty gradient) must return 0.0"
+    )
+    assert r.ndim == 0, f"actual ndim={r.ndim}; expected scalar"
+    assert torch.isfinite(r), f"actual={r!r}; expected finite"
