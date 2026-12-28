@@ -79,10 +79,6 @@ def _delta_for(capability: str, heading: str) -> Path | None:
     return None
 
 _REQ22 = "### Requirement: Eight Metrics And Classification — CG Type Guard"
-_REQ23 = (
-    "### Requirement: No decompmoe-skeleton spec changes required for "
-    "cycle-12 finding 1 closure"
-)
 _REQ3 = "### Requirement: Active FLOPs Parity Against Dense Baseline"
 _REQ11 = "### Requirement: Loss Composition With Staged Lambda"
 
@@ -113,7 +109,7 @@ def _cut(text: str, heading: str) -> str:
 def test_change_delta_matches_live_spec_for_the_edited_requirements() -> None:
     """The newest delta touching each tracked Requirement equals the live spec."""
     live = _SKELETON.read_text(encoding="utf-8")
-    for heading in (_REQ3, _REQ11, _REQ22, _REQ23):
+    for heading in (_REQ3, _REQ11, _REQ22):
         delta_path = _delta_for("decompmoe-skeleton", heading)
         assert delta_path is not None, (
             f"actual=no delta found for {heading!r} under openspec/changes"
@@ -130,15 +126,6 @@ def test_req22_metric_table_claims_equivalence_not_verbatim() -> None:
     assert "Matches master `wayfinder` Req 20 verbatim" not in block
     assert "MUST be mathematically equivalent to the `wayfinder` Req 20" in block
     assert "NOT a verbatim copy" in block
-
-
-def test_req23_mirror_claims_are_downgraded() -> None:
-    block = _requirement(_REQ23)
-    assert "verbatim mirrors" not in block
-    assert "verbatim contains" not in block
-    assert "mirroring wayfinder `#req-20-mci` verbatim" not in block
-    assert "restates" in block
-    assert "not verbatim" in block
 
 
 def test_req3_and_req11_drop_the_verbatim_match_claims() -> None:

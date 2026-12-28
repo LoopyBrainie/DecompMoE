@@ -180,10 +180,10 @@ CAPABILITY_WORDS = (
 
 # A capability is most often named by a PATH, not a bare word:
 # `openspec/specs/governance/spec.md req-gov-1 §4`. A path beats a bare word,
-# because a bare word can be an ordinary adjective — `req-34 "governance-origin
-# requirements trigger lint failure"` names wayfinder via the path that precedes
-# it, while the nearest bare `governance` sits AFTER the reference inside the
-# Scenario's own title.
+# because a bare word can be an ordinary adjective — e.g. a `Req N "governance-origin
+# requirements trigger lint failure"` reference names its capability via the path
+# that precedes it, while the nearest bare `governance` sits AFTER the reference
+# inside the Scenario's own title.
 RE_PATH_CAPABILITY = re.compile(r"(?:openspec/specs/)?([A-Za-z_][\w-]*)/spec\.md")
 
 # Only the governance capability mints `req-gov-*` ids, so the id itself

@@ -118,7 +118,7 @@ REQUIRED_SUBSTRING_BY_PATH_RELATIVE: dict[Path, str] = {
 
 DEFAULT_REQUIRED_SUBSTRING = "wayfinder/tickets/"
 
-# Form requirement per marker substring (AC-24 / wayfinder req-34).
+# Form requirement per marker substring (AC-24 / governance req-gov-19).
 #
 # The marker (`DEFAULT_REQUIRED_SUBSTRING`) is a fixed-length needle, which is what
 # checks ② (backtick wrapping) and ③ (primary-first ordering) are defined over. It is
@@ -493,7 +493,6 @@ SOURCE_EXEMPTIONS: frozenset[tuple[str, str]] = frozenset(
         ("decompmoe-skeleton", "req-19"),  # Spherical L2 Normalization Formula
         ("decompmoe-skeleton", "req-20"),  # Beta Parameterization Operational Domain
         ("decompmoe-skeleton", "req-22"),  # Eight Metrics And Classification
-        ("wayfinder", "req-34"),  # Source Field Format Invariant for OpenSpec Specs
     }
 )
 

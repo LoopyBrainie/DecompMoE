@@ -1,6 +1,6 @@
 """Tests for `scripts.lint_no_source_field_drift`: structural Source-field checks.
 
-Wayfinder req-34 Scenarios (reverse-link must be wrapped in backticks +
+Governance req-gov-19 Scenarios (migrated from wayfinder req-34: reverse-link must be wrapped in backticks +
 primary reverse-link must be the first top-level item). Verifies the
 helpers `_unbackticked_refs`, `_split_top_level_items`, `_first_code_span`,
 and the orchestrator `lint_file` against synthetic Source lines and the
@@ -676,14 +676,15 @@ def test_grandfathered_requirement_is_not_reported(tmp_path: Path) -> None:
 def test_exemption_does_not_transfer_across_capabilities(tmp_path: Path) -> None:
     """The registry key is `(capability, anchor_id)`, not the id alone.
 
-    A bare-id registry would let a new capability's `req-1` pass unchecked,
+    A bare-id registry would let a new capability's `req-22` pass unchecked,
     which is the same shape of bypass as the prefix hole AC-81 found.
     """
     assert all(
         isinstance(k, tuple) and len(k) == 2 for k in L.SOURCE_EXEMPTIONS
     ), "registry entries must be (capability, anchor_id) pairs"
-    p = _write_spec(tmp_path, '<a id="req-34"></a>\n\n### Requirement: X\n\nb\n')
-    assert L.check_source_presence(p, capability="decompmoe-skeleton") != []
+    p = _write_spec(tmp_path, '<a id="req-22"></a>\n\n### Requirement: X\n\nb\n')
+    assert L.check_source_presence(p, capability="decompmoe-skeleton") == []
+    assert L.check_source_presence(p, capability="wayfinder") != []
 
 
 def test_stale_entry_for_a_removed_requirement_is_reported(tmp_path: Path) -> None:
