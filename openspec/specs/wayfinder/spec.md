@@ -209,7 +209,7 @@ Per-expert scalar weights `w_i` MUST NOT appear in the logit; the mixing weight 
 
 #### Scenario: Source field lists all three referenced tickets
 - **WHEN** the `**Source:**` field of this Requirement is enumerated
-- **THEN** it contains three backtick-wrapped ticket references `` `wayfinder/tickets/A4-1.md` ``, `` `wayfinder/tickets/A4-2.md` ``, `` `wayfinder/tickets/A6b-1.md` `` (A4-1 is the **主反链** and MUST appear first per lint req-34 paren-depth-aware code-span atomic split; A4-2 covers the `w_i` 剔除 narrative at the requirement's last paragraph; A6b-1 covers the AdamW momentum reset narrative at the Phase 4 bullet)
+- **THEN** it contains three backtick-wrapped ticket references `` `wayfinder/tickets/A4-1.md` ``, `` `wayfinder/tickets/A4-2.md` ``, `` `wayfinder/tickets/A6b-1.md` `` (A4-1 is the **主反链** and MUST appear first per lint `governance` `#req-gov-19` (Source Field Format Invariant for OpenSpec Specs) paren-depth-aware code-span atomic split; A4-2 covers the `w_i` 剔除 narrative at the requirement's last paragraph; A6b-1 covers the AdamW momentum reset narrative at the Phase 4 bullet)
 
 #### Scenario: Phase 3 entry reset places normal slots on the non-saturated boundary
 
@@ -261,7 +261,7 @@ The system MUST implement each expert as a Standard SwiGLU FFN, isomorphic to th
 
 #### Scenario: SwiGLU kernel reuse
 - **WHEN** the system is deployed on a supported framework
-- **THEN** the SwiGLU FFN runs through that framework's fused SwiGLU kernel with no custom CUDA / / retargeting replacement
+- **THEN** the SwiGLU FFN runs through that framework's fused SwiGLU kernel with no custom CUDA / retargeting replacement
 
 #### Scenario: Initialization standard deviation is 0.02
 - **WHEN** `SwiGLUExpert(MVPConfig())` is constructed after `torch.manual_seed(0)`
@@ -279,7 +279,7 @@ The system MUST NOT include a shared expert. The forward equation MUST remain ex
 
 #### Scenario: Forward formula strictness
 - **WHEN** the routing layer is reviewed
-- **THEN** the only summand over experts is `Σ_{i ∈ I_k} p_i · Expert_i(m)`;` no separate shared branch exists
+- **THEN** the only summand over experts is `Σ_{i ∈ I_k} p_i · Expert_i(m)`; no separate shared branch exists
 <a id="req-10"></a>
 
 ### Requirement: Territory Seeding Deferred Contract
@@ -474,7 +474,7 @@ The system MUST partition training into five phases with the fixed duration rati
 
 ### Requirement: Hybrid Three-Layer Phase Triggers
 
-The system MUST combine three trigger layers: (Layer 1) Time-Driven hard cut at the 1 K / 6 K / 26 K / 56 K / 100 K boundaries; (Layer 2) State-Driven Advisory signals — normalized entropy `R_H`, load skew `S_load`, β saturation ratio `R_β-sat`, and overlap index `L_sep / WB` (where `WB` is the per-expert orthogonality baseline the advisory ratio normalizes against, inherited from `wayfinder/tickets/A6b-2.md` (Layer-2 advisory-signal definition); a ratio `> 2.0` indicates severe centroid clustering / territory overlap). **Historical note (the WB literal):** `wayfinder/tickets/A6b-2.md` names `WB = 0.0476`; that literal carries no derivation and no recomputation entry point, and it **conflicts with** the analytically derivable uniform-centroid baseline `E[L_sep] = 1/d_c = 0.0625` at `d_c = 16` recorded in `wayfinder/tickets/A8-2.md` — so per `governance` req-gov-5 an (a)-only literal MUST NOT stand as a normative threshold, and the two values MUST NOT be treated as equivalent; neither is implemented, and `WB` is recorded here as historical, not as a live numeric requirement. **Deferral note (Layer 2):** the two concrete Layer 2 thresholds the ticket names (the `WB` literal and the `> 2.0` severe-clustering ratio) are **advisory-only and unimplemented in the MVP skeleton** — `advisory_signals()` is a pure passthrough that returns its four keyword arguments unchanged, and neither threshold appears as an executable literal in `src/decompmoe/` or `tests/`. The deferral is registered as a hand-off in the change that introduced Layer 2 and recorded in `tests/test_schedule.py::test_advisory_signals_read_only`; it is stated here so the spec body is no longer the only place lacking the annotation) — read-only and advisory only (never auto-trigger a transition); (Layer 3) Hard Cutoff at 100 K steps. Real-time monitoring of `D_c` (per-expert geodesic spread) MUST be excluded;` `D_c` remains an offline metric due to its `O(N_e²)` cost and unstable threshold.
+The system MUST combine three trigger layers: (Layer 1) Time-Driven hard cut at the 1 K / 6 K / 26 K / 56 K / 100 K boundaries; (Layer 2) State-Driven Advisory signals — normalized entropy `R_H`, load skew `S_load`, β saturation ratio `R_β-sat`, and overlap index `L_sep / WB` (where `WB` is the per-expert orthogonality baseline the advisory ratio normalizes against, inherited from `wayfinder/tickets/A6b-2.md` (Layer-2 advisory-signal definition); a ratio `> 2.0` indicates severe centroid clustering / territory overlap). **Historical note (the WB literal):** `wayfinder/tickets/A6b-2.md` names `WB = 0.0476`; that literal carries no derivation and no recomputation entry point, and it **conflicts with** the analytically derivable uniform-centroid baseline `E[L_sep] = 1/d_c = 0.0625` at `d_c = 16` recorded in `wayfinder/tickets/A8-2.md` — so per `governance` req-gov-5 an (a)-only literal MUST NOT stand as a normative threshold, and the two values MUST NOT be treated as equivalent; neither is implemented, and `WB` is recorded here as historical, not as a live numeric requirement. **Deferral note (Layer 2):** the two concrete Layer 2 thresholds the ticket names (the `WB` literal and the `> 2.0` severe-clustering ratio) are **advisory-only and unimplemented in the MVP skeleton** — `advisory_signals()` is a pure passthrough that returns its four keyword arguments unchanged, and neither threshold appears as an executable literal in `src/decompmoe/` or `tests/`. The deferral is registered as a hand-off in the change that introduced Layer 2 and recorded in `tests/test_schedule.py::test_advisory_signals_read_only`; it is stated here so the spec body is no longer the only place lacking the annotation) — read-only and advisory only (never auto-trigger a transition); (Layer 3) Hard Cutoff at 100 K steps. Real-time monitoring of `D_c` (per-expert geodesic spread) MUST be excluded; `D_c` remains an offline metric due to its `O(N_e²)` cost and unstable threshold.
 
 **Source:** `wayfinder/tickets/A6b-2.md`
 
@@ -486,13 +486,13 @@ The system MUST combine three trigger layers: (Layer 1) Time-Driven hard cut at 
 
 ### Requirement: Prefill And Decode Share The Same Algorithm
 
-The system MUST use the same extraction algorithm for Prefill and Decode with zero branching. The system MUST project onto `(L')` and apply two spherical normalizations in both modes. The system MUST NOT write `C_t^l` into the KV Cache. During Decode, `C_t^l` MUST live in SRAM / registers only (16 floats = 64 bytes per layer per token for `d_c = 16`);` during Prefill, `C_t^l` MAY live in HBM because the backward graph must retain it. Both modes MUST feed the same **post-RoPE** `K` (the tensor stored in the KV Cache; `Req 5` `#req-5`, `Req 17` `#req-17`) and the attention value `V` into `extract_C` — training, Prefill and Decode share this input frame with zero mode branching.
+The system MUST use the same extraction algorithm for Prefill and Decode with zero branching. The system MUST project onto `(L')` and apply two spherical normalizations in both modes. The system MUST NOT write `C_t^l` into the KV Cache. During Decode, `C_t^l` MUST live in SRAM / registers only (16 floats = 64 bytes per layer per token for `d_c = 16`); during Prefill, `C_t^l` MAY live in HBM because the backward graph must retain it. Both modes MUST feed the same **post-RoPE** `K` (the tensor stored in the KV Cache; `Req 5` `#req-5`, `Req 17` `#req-17`) and the attention value `V` into `extract_C` — training, Prefill and Decode share this input frame with zero mode branching.
 
 **Source:** `wayfinder/tickets/A7-1.md`, change `specify-router-block-and-grad-accum` design.md (Decision 1)
 
 #### Scenario: Single algorithm path
 - **WHEN** the extraction runs in Prefill or Decode mode
-- **THEN** the same four-step pipeline executes;` only the residency (SRAM vs HBM) and the backward-graph retention differ; both modes pass the post-RoPE `K` from the KV Cache to `extract_C`
+- **THEN** the same four-step pipeline executes; only the residency (SRAM vs HBM) and the backward-graph retention differ; both modes pass the post-RoPE `K` from the KV Cache to `extract_C`
 
 <a id="req-17"></a>
 
@@ -504,7 +504,7 @@ The system MUST recompute `C_t^l` every Decode step from `(K_t, V_t)` with no ca
 
 #### Scenario: No C caching
 - **WHEN** a Decode step completes
-- **THEN** no per-token C state survives into the next step;` the next step recomputes from fresh `(K_t, V_t)`
+- **THEN** no per-token C state survives into the next step; the next step recomputes from fresh `(K_t, V_t)`
 
 #### Scenario: Decoder latency budget
 - **WHEN** decoder latency is profiled on the MVP configuration
@@ -729,13 +729,13 @@ The `CG = ‖∇_{W^{K, V, b}} L_total‖₂` metric MUST satisfy the L2-norm id
 
 ### Requirement: Six-Module Visualization Toolchain
 
-The system MUST provide a production-ready visualization toolchain with six modules: 3D PCA scatter (fixed camera angles 25°/135°);` `D_c` heatmap with Optimal Leaf Ordering;` 2D Voronoi tessellation with elliptical β fitting;` trajectory animation with fixed `W_PCA` across frames;` TensorBoard dashboard;` and PlantUML diagram documentation. The implementation stack MUST be `matplotlib`, `scikit-learn`, `scipy`, `imageio`, `tensorboard`, and `plantuml`.
+The system MUST define the six-module visualization interface contract: 3D PCA scatter (fixed camera angles 25°/135°); `D_c` heatmap with Optimal Leaf Ordering; 2D Voronoi tessellation with elliptical β fitting; trajectory animation with fixed `W_PCA` across frames; TensorBoard dashboard; and PlantUML diagram documentation. The declared implementation stack MUST be `matplotlib`, `scikit-learn`, `scipy`, `imageio`, `tensorboard`, and `plantuml`. The concrete Protocol surface is defined by `decompmoe-skeleton` `#req-14` (`Six Visualization Module Protocol Stubs`): six `Protocol` stubs in `viz.py` plus `IMPLEMENTATION_STACK`. Executable visualization implementations are deferred to a later training/inference-tooling effort (`CLAUDE.md` §7); this Requirement binds only the interface contract and MUST NOT be read as an implementation deliverable.
 
-**Source:** `wayfinder/tickets/A8-3.md`
+**Source:** `wayfinder/tickets/A8-3.md`, change `fix-spec-citations-wording-and-hygiene` design.md (Decision 2 — align visualization wording with `decompmoe-skeleton` Protocol stubs)
 
 #### Scenario: Toolchain completeness
-- **WHEN** an experimenter needs to inspect a trained model
-- **THEN** each of the six modules is available without bespoke scripting beyond their public APIs
+- **WHEN** the visualization interface contract or `decompmoe.viz` Protocol stubs are inspected
+- **THEN** all six visualization Protocol interfaces are exported through their declared public surface without bespoke scripting, while executable implementations remain deferred per `CLAUDE.md` §7
 
 <a id="req-22"></a>
 
@@ -1019,86 +1019,3 @@ The Dead Expert Splitting Resurrection pathway (Req 13 (Numerical Safeguards)) M
 #### Scenario: operational beta writeback round-trips through the Phase 2 clamp frame
 - **WHEN** at a Phase-2 `(phase=2, step)` a donor has operational `β^eff_{j*}` in `[1.0, β_max(2, step)]`
 - **THEN** `τ = max(1.0, 0.85·β^eff_{j*})`, `γ = logit((τ − 0.1)/31.9)`, and `Clamp(0.1 + 31.9·σ(γ), 1.0, β_max(2, step))` recovers `τ` within `abs=1e-6`; both slots `i` and `j*` receive the same `γ`
-<a id="req-34"></a>
-
-### Requirement: Source Field Format Invariant for OpenSpec Specs
-
-Every `**Source:**` field in `openspec/specs/**/spec.md` MUST carry a **primary reverse-link** to its design lineage as the **first top-level item** of the field, with each reverse-link token **wrapped in backticks** (inline code span). The required primary reverse-link is per-capability:
-
-- `openspec/specs/governance/spec.md` — primary reverse-link MUST be a backtick-wrapped `CLAUDE.md` reference (governance-origin lineage).
-- All other `openspec/specs/**/spec.md` (wayfinder-ticketed, decompmoe-skeleton, future peers that cite wayfinder tickets) — primary reverse-link MUST be a backtick-wrapped `wayfinder/tickets/<ID>.md` reference.
-
-A `change <name> design.md (Decision N)` reference MAY appear additionally as a **secondary** link after the primary reverse-link, but its presence does NOT substitute for the primary ticket / governance reverse-link. The primary reverse-link MUST NOT be preceded by any `change \`foo\` design.md (Decision N)` clause or other secondary reference.
-
-When the ticket's value at the time of writing differs from the current spec value (e.g. a threshold changed by a later change), the primary ticket reference MUST use the `(historical, <original-value>; superseded by <change> Decision N)` annotation format — preserving the ticket's original value, marking it as historical, and naming the superseding change explicitly. Naked ticket references that omit the annotation but imply current-value parity with the spec are NOT permitted for tickets whose recorded value has been superseded.
-
-This invariant MUST be enforced at archive time by `scripts/lint_no_source_field_drift.py`. The lint script performs three structural checks on every `**Source:**` line:
-
-1. **Capability-aware presence, two independent parts** — the line MUST contain the per-capability required primary reverse-link marker (`CLAUDE.md` for governance, `wayfinder/tickets/` for all others), AND at least one backtick-wrapped code span MUST name a concrete file in the per-capability required form: `wayfinder/tickets/<ID>.md` for ticket lineage (where `<ID>` is the ticket file's stem, e.g. `A4-1`), or the literal `CLAUDE.md` for governance, which has no file to name. The bare directory form `wayfinder/tickets/` and the extension-less form `wayfinder/tickets/<ID>` MUST each be reported as violations: neither resolves to a file, and at the gate they are indistinguishable from the canonical form, so an untraceable reverse-link could pass.
-2. **Backtick wrapping** — every occurrence of the per-capability required primary reverse-link substring MUST appear inside a backtick-delimited code span; a reverse-link that appears outside a code span is a violation regardless of substring presence.
-3. **Primary-first ordering** — the first top-level item (the substring from the `**Source:**` marker up to the first `,` or `;` at paren-depth 0, with code-span atomicity so a delimiter inside a backtick pair does NOT split) MUST be a backtick-wrapped code span whose contents include the per-capability required primary reverse-link substring.
-
-The three checks are independent — a line may fail ① while passing ②③ (substring present, backticked, first item is the backticked primary), or fail ②③ while passing ① (substring present in plain text), or fail all three. The lint script reports each violation with a distinct reason code so a developer can fix the right thing.
-
-The rules are content-based (not line-number based) so they survive spec edits without producing chronic exemption-table rot. The rules are zero-exemption: NO lines are permitted to bypass them, including governance-level requirements whose design origin is a `CLAUDE.md` amendment rather than a ticket (governance is honored by the per-capability substring dispatch, NOT by a carve-out).
-
-#### Scenario: every Source field contains a wayfinder ticket reference
-
-- **WHEN** `scripts/lint_no_source_field_drift.py` is run against `openspec/specs/**/spec.md`
-- **THEN** the script enumerates every line beginning with `**Source:**` and verifies (a) the line contains the per-capability marker substring `wayfinder/tickets/` (or `CLAUDE.md` for the governance capability), and (b) at least one backtick-wrapped code span matches the per-capability form (`wayfinder/tickets/<ID>.md`, or the literal `CLAUDE.md` for governance)
-- **AND** the script exits with code `0` if and only if every such line satisfies the substring check
-- **AND** the script outputs a per-line violation report (file path, line number, the violating line content) when any violation exists, with no aggregate-only summary that hides which line failed
-
-#### Scenario: superseded values use the historical annotation format
-
-- **WHEN** a spec Requirement's value differs from the corresponding `wayfinder/tickets/<ID>.md` original value
-- **THEN** the Source field MUST be written as `**Source:** \`wayfinder/tickets/<ID>.md\` (historical, <original-value>; superseded by <change-name> Decision <N>), change \`<change-name>\` design.md (Decision <N>)`
-- **AND** the `(historical, ...)` annotation MUST include the original value (e.g. a threshold, a constant, a formula term) so a reader can reconstruct the design history without leaving the spec
-
-#### Scenario: governance-origin requirements trigger lint failure
-
-- **WHEN** a spec Requirement's design origin is a `CLAUDE.md` amendment (or a commit amending `CLAUDE.md`) rather than any `wayfinder/tickets/*.md` ticket
-- **THEN** the Source field is **required** to still contain a per-capability required reverse-link (`CLAUDE.md` for the governance capability; for wayfinder-ticketed capabilities, a `wayfinder/tickets/<ID>.md` reference with an honest `(historical, ...)` annotation)
-- **AND** any such requirement whose honest annotation cannot be written (because no A* ticket is its legitimate design predecessor) MUST be migrated to a separate governance capability (e.g. `openspec/specs/governance/spec.md`) before archive, so the wayfinder main spec never carries Source fields the lint rule cannot validate
-- **AND** until such migration occurs, the lint failure on that specific line is the **intended design signal** that the change owning that line is incomplete — it MUST NOT be silently suppressed by an exemption table
-
-#### Scenario: reverse-link must be wrapped in backticks
-
-- **WHEN** a `**Source:**` line in `openspec/specs/**/spec.md` contains the per-capability required primary reverse-link marker (`wayfinder/tickets/` for wayfinder-ticketed / decompmoe-skeleton specs, `CLAUDE.md` for governance specs) OUTSIDE a backtick-delimited code span
-- **THEN** `scripts/lint_no_source_field_drift.py` MUST report a violation with reason `"unbackticked reverse-link: <substring>"` for that line
-- **AND** the lint script's check is structural: it MUST strip code spans from the line body and verify that the remaining (unbackticked) text does NOT contain the required substring
-- **AND** a backtick-wrapped reverse-link on the same line that satisfies ① still passes (multiple backticked reverse-links on a single line are permitted, e.g. `**Source:** \`wayfinder/tickets/A2-1.md\`, \`wayfinder/tickets/A2-2.md\``)
-- **AND** the scenario is verified by `tests/test_lint_no_source_field_drift.py::test_unbackticked_refs_flags_bare_substring` and `::test_unbackticked_refs_ignores_backticked_substring`
-
-#### Scenario: primary reverse-link must be the first top-level item
-
-- **WHEN** a `**Source:**` line in `openspec/specs/**/spec.md` is split by `,` or `;` at paren-depth 0 (with code-span atomicity: a backtick toggles an atomic flag so a delimiter inside a code span does NOT split)
-- **THEN** the first top-level item MUST be a backtick-wrapped code span whose contents include the per-capability required primary reverse-link substring
-- **AND** `scripts/lint_no_source_field_drift.py` MUST report a violation with reason `"first item is not the primary reverse-link (first code span = <...>, required substring = <required>)"` for any line whose first top-level item is not the primary reverse-link
-- **AND** the lint script's split is paren-depth aware: a comma inside `(...)` does NOT split (e.g. `**Source:** \`wayfinder/tickets/A6a-2.md\` (initial A6a-2 design intent), change \`fix-openspec-doc-bugs\` design.md (Decision 1, 2)` has only TWO top-level items, not four)
-- **AND** the lint script's split is code-span atomic: a comma inside `` `...` `` does NOT split (e.g. `**Source:** \`wayfinder/tickets/A2-1.md\`, change \`foo, bar, baz\` design.md (Decision 1)` has only TWO top-level items, not four)
-- **AND** the scenario is verified by `tests/test_lint_no_source_field_drift.py::test_split_top_level_items_paren_depth` and `::test_first_item_must_be_primary_reverse_link`
-
-#### Scenario: secondary references in parenthetical annotations use bare ticket IDs
-
-- **WHEN** a `**Source:**` line's primary reverse-link is backtick-wrapped as the first top-level item, and a parenthetical annotation immediately following the primary contains a ticket reference (e.g. a `supersedes` or `compare with` clause)
-- **THEN** the annotation's ticket reference MUST be written as a bare ticket ID (e.g. `A6a-2.md`), NOT as a backtick-prefixed full path (e.g. `` `wayfinder/tickets/A6a-2.md` ``)
-- **AND** the reason is: a bare full-path reference inside a paren annotation would (under the strict reading of check ② "every occurrence of the per-capability required primary reverse-link substring MUST appear inside a backtick-delimited code span") trigger an `unbackticked reverse-link` violation on the secondary occurrence — because `wayfinder/tickets/` is a substring prefix that appears in any full-path ticket reference
-- **AND** the canonical live example is `openspec/specs/wayfinder/spec.md` `req-13` 的 `**Source:**` 字段: ``**Source:** `wayfinder/tickets/A6a-2.md` (historical, threshold `1/128`), change `fix-openspec-doc-bugs` design.md (Decision 7 — threshold superseded by `1/(2·N_e)`)`` — the paren annotation uses bare `1/128` (the value), bare `1/(2·N_e)` (the superseding formula), and bare ticket IDs in change-decision clauses; it MUST NOT use `` `wayfinder/tickets/...` `` in any non-first-item paren annotation
-- **AND** the scenario is verified by `tests/test_lint_no_source_field_drift.py::test_first_item_is_primary_with_historical_annotation`
-
-#### Scenario: tokenizer handles single-backtick code spans only
-
-- **WHEN** a `**Source:**` line uses Markdown constructs that the lint script's hand-rolled tokenizer does NOT support — namely double-backtick code spans (`` ``...`` ``), backslash-escaped backticks (`\\\``), or multi-line Source fields whose `,` / `;` delimiters appear on subsequent lines
-- **THEN** the lint script MUST report a violation for the line (rather than silently passing or raising an unhandled exception)
-- **AND** the canonical double-backtick behavior: a `` `` `` toggles `in_code_span` to False immediately, so all subsequent text is treated as outside code span. A Source line written with double-backtick spans will be parsed by the lint as if it used single-backtick spans — which will likely produce a false-positive `unbackticked reverse-link` violation on the second half of the double-backtick span content
-- **AND** the canonical backslash-escape behavior: `\`` is treated as a regular character (the escape is not recognized), so the next backtick will toggle `in_code_span` normally — producing unpredictable parse state
-- **AND** the canonical multi-line behavior: the lint script reads `**Source:**` lines one line at a time; a Source field whose content continues onto subsequent lines is NOT concatenated — the subsequent lines are scanned as separate `**Source:**` lines (none of which will match the regex), and the original line's body is processed as a self-contained single-line Source field, almost certainly failing check ① because the body is incomplete
-- **AND** the convention enforced by this Scenario is: Source fields MUST use single-backtick code spans exclusively, MUST NOT use backslash-escapes inside backticks, and MUST be written on a single line. Any violation of these conventions MUST be fixed by rewriting the line, not by expecting the lint script to handle the edge case
-#### Scenario: Bare-directory and extension-less reverse-link forms are violations
-
-- **WHEN** a `**Source:**` line's only ticket reverse-link is the bare directory form `` `wayfinder/tickets/` `` or the extension-less form `` `wayfinder/tickets/A4-1` ``
-- **THEN** the script MUST report a violation stating that the reverse-link does not name a concrete file
-- **AND** it MUST NOT be reported as passing merely because the marker substring is present, backtick-wrapped, and first
-- **AND** the canonical form `` `wayfinder/tickets/A4-1.md` `` MUST pass unchanged
-- **AND** the governance form `` `CLAUDE.md` `` MUST pass unchanged, since governance lineage names a file already and the tightened form check MUST NOT be asymmetric between capabilities

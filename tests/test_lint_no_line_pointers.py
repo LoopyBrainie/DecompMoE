@@ -189,9 +189,9 @@ def test_c3_flags_well_formed_anchor_in_prose(tmp_path: Path) -> None:
 def test_c3_flags_anchor_without_closing_tag(tmp_path: Path) -> None:
     """An anchor quoted with NO closing tag is the shape a well-formed pattern misses.
 
-    This exact form was live in `decompmoe-skeleton` req-23, which is why C3 is
-    defined as "an `<a id=` token on a line that is not a standalone anchor"
-    rather than as a specific element shape.
+    This exact form was historically live in the now-removed `decompmoe-skeleton` req-23,
+    which is why C3 is defined as "an `<a id=` token on a line that is not a standalone
+    anchor" rather than as a specific element shape.
     """
     p = _write_spec(tmp_path, "wayfinder", (
         '<a id="req-1"></a>\n\n### Requirement: One\n\n'

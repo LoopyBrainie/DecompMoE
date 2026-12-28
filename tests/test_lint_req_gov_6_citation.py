@@ -52,7 +52,7 @@ finally:
 
 
 # req-7 is deliberately owned by BOTH capabilities: it is the shared id the live
-# tree actually has (wayfinder and decompmoe-skeleton both mint req-1..req-23).
+# tree actually has (wayfinder and decompmoe-skeleton both mint req-1..req-22).
 INVENTORY: dict[str, set[str]] = {
     "wayfinder": {"req-7", "req-8", "req-14", "req-20", "req-32"},
     "decompmoe-skeleton": {"req-7", "req-9"},
