@@ -740,10 +740,24 @@ def _cap_area_d2_closed_form(theta: float, d_c: int) -> float:
     with a finite difference of `sphere._cap_area`: that helper integrates
     through `sphere._adaptive_gauss_legendre`, which compares an 8-point
     against a 16-point panel and bisects until the two agree to
-    `_QUAD_RTOL` relative (capped at `_QUAD_MAX_PANELS`), so a coarse stencil
-    develops a spurious sign change near `82°`–`88°` that has nothing to do
-    with the shape of `G`. A stencil that tracks this closed form at ONE
-    width licenses a check at that width, not curvature across widths.
+    `_QUAD_RTOL` relative (capped at `_QUAD_MAX_PANELS`), and the effective
+    step a stencil sees is not something a caller may assume. The current
+    adaptive integrator shows ZERO sign changes over `82°`–`88°` at every
+    width tried (`1e-2` / `1e-3` / `1e-4` / `1e-5`), and its stencil tracks
+    the closed form above at each within the per-width band the guard pins;
+    the sweep is measured by `test_central_difference_gpp_matches_the_closed_form`
+    in `tests/test_sphere_docstring_numeric_recompute.py`. An earlier
+    revision asserted in the present tense that a coarse stencil flips sign
+    there as a quadrature artefact: that held only for the retired
+    single-panel helper and is FALSE of this one, as the HISTORY sections of
+    `src/decompmoe/sphere.py::_betainc_regularized` and
+    `src/decompmoe/sphere.py::voronoi_angle` record. The ban on differencing
+    still stands, for truncation and roundoff reasons rather than for
+    artefacts: at coarse steps the central-difference error is dominated by
+    truncation (quadratic in `h`), while at fine steps it is dominated by
+    `_QUAD_RTOL` and roundoff amplified by `1/h²`, so shrinking the step does
+    not rescue it. A stencil that tracks this closed form at ONE width
+    licenses a check at that width, not curvature across widths.
     """
     a = (d_c - 1) / 2.0
     return (
@@ -754,6 +768,67 @@ def _cap_area_d2_closed_form(theta: float, d_c: int) -> float:
         / math.gamma(0.5)
         * math.gamma(a + 0.5)
     )
+
+
+def test_cap_area_d2_closed_form_docstring_matches_measured_stencil() -> None:
+    """The helper's docstring must state the adaptive integrator's real behaviour.
+
+    `G''` is strictly positive on `(0, π/2)` for every `d_c >= 3`
+    (`src/decompmoe/sphere.py::voronoi_angle` closed form), so a sign flip in
+    a stencil there can only be numerical error, never curvature. The retired
+    single-panel helper showed them; the current adaptive integrator shows
+    NONE over `82°`–`88°` at every width tried.
+    """
+    doc = inspect.getdoc(_cap_area_d2_closed_form) or ""
+    flat = " ".join(doc.split())
+
+    assert "develops a spurious sign change" not in flat, (
+        f"actual docstring still carries the retired quadrature-artefact "
+        f"claim: {flat!r}"
+    )
+
+    assert "zero sign changes" in flat.lower(), (
+        f"actual docstring does not state the measured zero-flip result: {flat!r}"
+    )
+    for width in ("1e-2", "1e-3", "1e-4", "1e-5"):
+        assert f"`{width}`" in flat, (
+            f"actual docstring does not quote the swept width `{width}`: {flat!r}"
+        )
+    assert "test_central_difference_gpp_matches_the_closed_form" in flat, (
+        f"actual docstring does not name the sweep guard: {flat!r}"
+    )
+
+    d_c = 16
+    lo, hi = math.radians(82.0), math.radians(88.0)
+    n = 61
+    bands = {1e-2: 2e-3, 1e-3: 5e-5, 1e-4: 5e-6, 1e-5: 5e-4}
+    for h, band in sorted(bands.items()):
+        flips = 0
+        for i in range(n):
+            theta = lo + (hi - lo) * i / (n - 1)
+            stencil = (
+                sphere._cap_area(theta + h, d_c)
+                - 2.0 * sphere._cap_area(theta, d_c)
+                + sphere._cap_area(theta - h, d_c)
+            ) / (h * h)
+            truth = _cap_area_d2_closed_form(theta, d_c)
+            assert truth > 0.0, (
+                f"actual_G''={truth!r} at {math.degrees(theta)} deg, d_c={d_c}"
+            )
+            assert stencil > 0.0, (
+                f"actual_stencil={stencil!r} at {math.degrees(theta)} deg, "
+                f"h={h}; closed form G''={truth!r}"
+            )
+            if stencil * truth < 0.0:
+                flips += 1
+            assert stencil == pytest.approx(truth, rel=band, abs=band * truth), (
+                f"actual_stencil={stencil!r} at {math.degrees(theta)} deg, "
+                f"h={h}; closed form G''={truth!r}"
+            )
+        assert flips == 0, (
+            f"actual_sign_flips={flips} at h={h}; zero is what the docstring "
+            f"states and what retired the old quadrature-artefact claim"
+        )
 
 
 def test_voronoi_measurement_layer() -> None:

@@ -511,10 +511,12 @@ def voronoi_angle(centroids: Tensor) -> float:
     `h = 1e-2 / 1e-3 / 1e-4 / 1e-5` over a 61-point sweep of `82°`–`88°` this
     helper shows ZERO sign changes at every width
     (`scripts/recompute_docstring_numbers.py`). The ban on differencing still
-    stands, but for the truncation reason below rather than for artefacts.
-    Nor is it escapable by shrinking the step: the
-    stencil error is dominated by `_QUAD_RTOL`, not by truncation, so `h = 1e-4`
-    is already the optimum at `82.6036°` (`rel = 7.2e-8`) and every smaller `h`
+    stands, for truncation and roundoff reasons rather than for artefacts:
+    at coarse steps the central-difference error is dominated by truncation
+    (quadratic in `h`), while at fine steps it is dominated by `_QUAD_RTOL`
+    and roundoff amplified by `1/h²`, so `h = 1e-4`
+    is already the optimum at `82.6036°`
+    (`rel = 7.2e-8`) and every smaller `h`
     makes it WORSE (`h = 1e-5` → `2.6e-6`). Track the closed form at ONE width
     if you must check a stencil, never curvature across widths. Use
     `test_voronoi_angle_precondition_is_area_below_half`, which reads the
