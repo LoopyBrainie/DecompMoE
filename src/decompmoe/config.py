@@ -6,8 +6,9 @@ This module materializes Req 11 and Req 19 of
     - `MVPConfig` is a `frozen=True` dataclass whose fields are the locked
       geometric constants for the 4070 8 GB MVP.
     - `compute_total_and_active(cfg)` returns `(total_params, active_params_per_token)`
-      using the agreed accounting: total = embedding + L × (attention + experts);
-      active = embedding + L × (attention + k × expert_params).
+      using the agreed accounting:
+      total = embedding + L × (attention + experts + router_per_layer);
+      active = embedding + L × (attention + k × expert_params + router_per_layer).
     - `flops_per_token(cfg, arch)` returns the per-token active FLOPs for the
       MoE MVP and for a Dense baseline of `d_ffn_dense=4096`. The two values
       are equal under the agreed accounting (1:1 FLOPs parity per Req 11 / 19).

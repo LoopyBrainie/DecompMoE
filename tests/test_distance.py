@@ -5,6 +5,7 @@ ST-06 / Req 7 — distance d(C, c_i) = 1 − Cᵀc_i ∈ [0, 2]; logit = β·(C�
 from __future__ import annotations
 
 import inspect
+import re
 from pathlib import Path
 
 import pytest
@@ -73,6 +74,32 @@ def test_logit_no_w_i() -> None:
             raise AssertionError(
                 "distance.logit body uses 'w_i' as a name (A4-2 / CLAUDE.md §6)"
             )
+
+
+def test_logit_docstring_w_i_exclusion_contract() -> None:
+    """`logit`'s docstring must state the A4-2 exclusion without a phantom pointer.
+
+    `wayfinder` `#req-7`: no learnable per-expert scalar weight `w_i`
+    participates in `logit = β·(Cᵀc_i − 1)` in any formulation — including
+    "reserved" form — and the mixing weight for top-k routing IS the softmax
+    probability `p_i`. This module is itself the `#req-7` implementation, so
+    "decided elsewhere (Req 7)" names a location that does not exist; the
+    rationale is the A4-2 decision / `CLAUDE.md` §6 invariant, stated here.
+    """
+    doc = " ".join((inspect.getdoc(distance.logit) or "").split())
+    assert doc, "actual=logit has no docstring"
+    assert "w_i" in doc, "actual=docstring no longer records the w_i exclusion"
+    assert "decided elsewhere" not in doc, (
+        f"actual=docstring points at a phantom cross-module location: {doc!r}"
+    )
+    assert not re.search(r"w_i[^.]*\breserved\b", doc), (
+        f"actual=docstring uses the 'w_i is reserved' form req-7 forbids: {doc!r}"
+    )
+    assert "p_i" in doc and "softmax" in doc, (
+        f"actual=docstring does not bind p_i to the softmax mixing weight: {doc!r}"
+    )
+    assert "A4-2" in doc, "actual=docstring no longer cites the A4-2 decision"
+    assert "CLAUDE.md" in doc, "actual=docstring no longer cites CLAUDE.md §6"
 
 
 def test_logit_grad_norm_equals_beta_on_the_sphere() -> None:

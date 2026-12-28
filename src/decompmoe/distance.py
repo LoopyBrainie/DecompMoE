@@ -26,8 +26,10 @@ def logit(C: Tensor, c_i: Tensor, beta: float | Tensor) -> Tensor:
 
     Output range: [−2β, 0] for unit-norm inputs.
 
-    Note: `w_i` is intentionally absent — A4-2 decision; `w_i` is reserved
-    for post-aggregation mixing decided elsewhere (Req 7).
+    Note: `w_i` is intentionally absent — A4-2 decision / `CLAUDE.md` §6
+    invariant. The mixing weight is the softmax probability `p_i`; no
+    learnable per-expert scalar weight participates in the logit
+    (`wayfinder` `#req-7`).
     """
     inner = (C * c_i).sum(dim=-1)
     return beta * (inner - 1.0)
