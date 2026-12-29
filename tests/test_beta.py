@@ -6,6 +6,7 @@ ST-02 / Req 7: β = β_min + (β_max − β_min) · σ(γ), with β_min = 0.1, �
 from __future__ import annotations
 
 import math
+import re
 
 import mpmath
 import pytest
@@ -588,8 +589,9 @@ def test_constants_exported() -> None:
 
 
 def test_max_grad_per_gamma_phase4_closed_form() -> None:
-    """Phase-4 logit-gradient bound closed-form check (per Req 22 Operational Domain
-    declaration + Req 30 derivation chain / A4-1).
+    """Phase-4 logit-gradient bound closed-form check (per wayfinder req-24 Beta Parameterization Space vs Operational Domain
+    and decompmoe-skeleton req-20 Beta Parameterization Operational Domain — D1 Module-Level Constants declaration +
+    Req 30 derivation chain / A4-1).
 
     Spec derivation: |∂logit/∂γ'|_max = 31·σ'(0)·|Cᵀc − 1|_max
                    = 31·0.25·2 = 15.5.
@@ -658,4 +660,25 @@ def test_max_grad_beta_phase4() -> None:
     ), (
         f"actual={abs(grad.item())!r}; " + (f"Phase-4 worst case |∂β^eff/∂γ'| = {abs(grad.item())}, "
         f"expected {_MAX_GRAD_BETA_PHASE4_INTERNAL}")
+    )
+
+
+def test_max_grad_per_gamma_phase4_closed_form_docstring_cites_wayfinder_req24_and_skeleton_req20() -> None:
+    doc = test_max_grad_per_gamma_phase4_closed_form.__doc__ or ""
+    flat = " ".join(doc.split())
+    assert "wayfinder req-24" in flat
+    assert "decompmoe-skeleton req-20" in flat
+    assert "Beta Parameterization Space vs Operational Domain" in flat
+    assert "Beta Parameterization Operational Domain — D1 Module-Level Constants" in flat
+    assert re.search(r"\bReq\.?\s*22\b", doc) is None
+    lines = [line.strip() for line in doc.splitlines()]
+    assert any(
+        "wayfinder req-24" in line
+        and "Beta Parameterization Space vs Operational Domain" in line
+        for line in lines
+    )
+    assert any(
+        "decompmoe-skeleton req-20" in line
+        and "Beta Parameterization Operational Domain — D1 Module-Level Constants" in line
+        for line in lines
     )

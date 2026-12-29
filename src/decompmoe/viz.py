@@ -1,7 +1,12 @@
-"""6-module visualization toolchain Protocol stubs (Req 21).
+"""6-module visualization toolchain Protocol stubs.
 
-This module provides ONLY Protocol-level stubs. Real implementations are
-deferred to a §6/§7 waiver change (per CLAUDE.md §7 Out-of-Scope).
+Contract: wayfinder req-25 (Six-Module Visualization Toolchain) and
+decompmoe-skeleton req-14 (Six Visualization Module Protocol Stubs).
+
+This module provides ONLY Protocol-level stubs. Executable implementations are
+deferred to a later training/inference-tooling effort (`CLAUDE.md` §7); this
+module binds only the interface contract and is not an implementation
+deliverable.
 """
 from __future__ import annotations
 
