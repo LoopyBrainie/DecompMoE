@@ -24,16 +24,16 @@ from decompmoe import config
 def test_mvp_locked_constants() -> None:
     """MVPConfig() must return the locked 4070 MVP hyperparameter set."""
     cfg = config.MVPConfig()
-    assert cfg.d_model == 1024
-    assert cfg.N_e == 16
-    assert cfg.k == 2
-    assert cfg.d_ffn == 2048
-    assert cfg.L == 4
+    assert cfg.d_model == 1024, f"actual={cfg.d_model!r}"
+    assert cfg.N_e == 16, f"actual={cfg.N_e!r}"
+    assert cfg.k == 2, f"actual={cfg.k!r}"
+    assert cfg.d_ffn == 2048, f"actual={cfg.d_ffn!r}"
+    assert cfg.L == 4, f"actual={cfg.L!r}"
     # Extended geometry constants required by extraction/distance
-    assert cfg.d_ffn_dense == 4096
-    assert cfg.d_c == 16
-    assert cfg.H_kv == 8
-    assert cfg.d_k == 128
+    assert cfg.d_ffn_dense == 4096, f"actual={cfg.d_ffn_dense!r}"
+    assert cfg.d_c == 16, f"actual={cfg.d_c!r}"
+    assert cfg.H_kv == 8, f"actual={cfg.H_kv!r}"
+    assert cfg.d_k == 128, f"actual={cfg.d_k!r}"
 
 
 def test_mvp_field_set_is_exactly_the_geometric_constants_plus_beta_initial() -> None:

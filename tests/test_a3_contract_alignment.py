@@ -659,8 +659,12 @@ def test_ur_rejects_inputs_with_no_time_axis() -> None:
     # entry and evaluates to the exact bit value 0.0. The bare `==` pins that
     # exact zero (no rounding, no tolerance), so the float-approx rule for
     # spec-anchored closed forms does not apply.
-    assert float(metrics.UR(torch.zeros(16))) == 0.0
-    assert float(metrics.UR(torch.zeros(4, 16))) == 0.0
+    assert float(metrics.UR(torch.zeros(16))) == 0.0, (
+        f"actual={float(metrics.UR(torch.zeros(16)))!r}"
+    )
+    assert float(metrics.UR(torch.zeros(4, 16))) == 0.0, (
+        f"actual={float(metrics.UR(torch.zeros(4, 16)))!r}"
+    )
 
 
 def test_ur_does_not_silently_drop_batch_rows() -> None:

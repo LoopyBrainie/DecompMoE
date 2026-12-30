@@ -57,14 +57,22 @@ def test_gamma_star_saturation_threshold_matches_its_derivation() -> None:
     `γ* = logit(0.49841943…) = −0.006319770250253427` false on its left half.
     """
     sigma_gamma_star = (_CAP - 0.1) / 31.9
-    assert sigma_gamma_star == pytest.approx(0.498420062695924765, abs=1e-15)
+    assert sigma_gamma_star == pytest.approx(0.498420062695924765, abs=1e-15), (
+        f"actual={sigma_gamma_star!r}"
+    )
     gamma_star = _logit(sigma_gamma_star)
-    assert gamma_star == pytest.approx(-0.0063197702502534928936, abs=1e-15)
+    assert gamma_star == pytest.approx(-0.0063197702502534928936, abs=1e-15), (
+        f"actual={gamma_star!r}"
+    )
     # The spec's float64 literal stays within a float64 ulp of that value.
-    assert gamma_star == pytest.approx(-0.006319770250253427, abs=1e-16)
+    assert gamma_star == pytest.approx(-0.006319770250253427, abs=1e-16), (
+        f"actual={gamma_star!r}"
+    )
     # And the threshold really is the saturation point: at γ* the
     # parameterisation equals the cap.
-    assert 0.1 + 31.9 * _sigmoid(gamma_star) == pytest.approx(_CAP, abs=1e-12)
+    assert 0.1 + 31.9 * _sigmoid(gamma_star) == pytest.approx(_CAP, abs=1e-12), (
+        f"actual={0.1 + 31.9 * _sigmoid(gamma_star)!r}"
+    )
 
 
 def test_gamma_star_margin_against_the_rounded_derivation() -> None:
@@ -76,7 +84,7 @@ def test_gamma_star_margin_against_the_rounded_derivation() -> None:
     sigma_gamma_star = (_CAP - 0.1) / 31.9
     gamma_star = _logit(sigma_gamma_star)
     margin = _logit(0.498420) - gamma_star
-    assert margin == pytest.approx(-2.507862e-07, abs=1e-12)
+    assert margin == pytest.approx(-2.507862e-07, abs=1e-12), f"actual={margin!r}"
     assert margin < 0.0, "the rounded derivation must overshoot past γ*"
 
 
@@ -91,10 +99,12 @@ def test_rounded_literal_margin_is_named_in_both_spaces() -> None:
     gamma_star = _logit(sigma_gamma_star)
     beta_space = (0.1 + 31.9 * _sigmoid(-0.006318)) - _CAP
     gamma_space = abs(gamma_star - (-0.006318))
-    assert beta_space == pytest.approx(1.4117605e-05, abs=1e-12)
-    assert gamma_space == pytest.approx(1.7702503e-06, abs=1e-12)
+    assert beta_space == pytest.approx(1.4117605e-05, abs=1e-12), f"actual={beta_space!r}"
+    assert gamma_space == pytest.approx(1.7702503e-06, abs=1e-12), f"actual={gamma_space!r}"
     # The two spaces must not be confused: they differ by ~8×.
-    assert beta_space / gamma_space == pytest.approx(7.9759, abs=1e-3)
+    assert beta_space / gamma_space == pytest.approx(7.9759, abs=1e-3), (
+        f"actual={beta_space / gamma_space!r}"
+    )
 
 
 def test_gamma_reset_tolerance_is_within_the_display_half_unit() -> None:
@@ -105,9 +115,13 @@ def test_gamma_reset_tolerance_is_within_the_display_half_unit() -> None:
     previously used `abs=1e-4`, which is `20 ×` that half-unit.
     """
     g_reset = schedule.gamma_reset_for_phase4(16.0)
-    assert g_reset == pytest.approx(math.log(15.0 / 16.0), abs=1e-15)
+    assert g_reset == pytest.approx(math.log(15.0 / 16.0), abs=1e-15), (
+        f"actual={g_reset!r}"
+    )
     distance_to_literal = abs(g_reset - (-0.06454))
-    assert distance_to_literal == pytest.approx(1.4788e-06, abs=1e-09)
+    assert distance_to_literal == pytest.approx(1.4788e-06, abs=1e-09), (
+        f"actual={distance_to_literal!r}"
+    )
     assert distance_to_literal <= 5e-6, "the tightened tolerance must still hold"
 
 
@@ -155,11 +169,15 @@ def test_beta_effective_signature_matches_the_declared_contract() -> None:
         )
     ]
     assert required == ["gamma_p", "phase", "step"]
-    assert signature.parameters["total_steps"].default == 100_000
+    assert signature.parameters["total_steps"].default == 100_000, (
+        f"actual={signature.parameters['total_steps'].default!r}"
+    )
     assert not any(parameter.name == "cfg" for parameter in parameters)
 
     cap_signature = inspect.signature(schedule.phase_beta_max)
-    assert cap_signature.parameters["total_steps"].default == 100_000
+    assert cap_signature.parameters["total_steps"].default == 100_000, (
+        f"actual={cap_signature.parameters['total_steps'].default!r}"
+    )
 
 
 def test_degenerate_cross_head_mean_breaks_the_unit_norm_bound() -> None:

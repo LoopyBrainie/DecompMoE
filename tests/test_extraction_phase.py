@@ -28,11 +28,11 @@ def _one_hot_mask(n_tokens: int, n_experts: int) -> torch.Tensor:
 
 def test_phase_enum_integers() -> None:
     """Phase enum integer codes must match spec (A3-2)."""
-    assert int(Phase.SEEDING) == 0
-    assert int(Phase.EMA_090) == 1
-    assert int(Phase.EMA_095) == 2
-    assert int(Phase.EMA_099) == 3
-    assert int(Phase.PROJECTED_SGD) == 4
+    assert int(Phase.SEEDING) == 0, f"actual={int(Phase.SEEDING)!r}"
+    assert int(Phase.EMA_090) == 1, f"actual={int(Phase.EMA_090)!r}"
+    assert int(Phase.EMA_095) == 2, f"actual={int(Phase.EMA_095)!r}"
+    assert int(Phase.EMA_099) == 3, f"actual={int(Phase.EMA_099)!r}"
+    assert int(Phase.PROJECTED_SGD) == 4, f"actual={int(Phase.PROJECTED_SGD)!r}"
 
 
 def test_phase_seeding_no_grad() -> None:

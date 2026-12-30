@@ -115,8 +115,8 @@ def test_S_load_closed_form_mvp() -> None:
 
 def test_four_realtime_four_offline_classification() -> None:
     """REALTIME ∪ OFFLINE == 8 metric names; REALTIME has 4, OFFLINE has 4."""
-    assert len(metrics.REALTIME) == 4
-    assert len(metrics.OFFLINE) == 4
+    assert len(metrics.REALTIME) == 4, f"actual={len(metrics.REALTIME)!r}"
+    assert len(metrics.OFFLINE) == 4, f"actual={len(metrics.OFFLINE)!r}"
     assert {"L_sep", "R_H", "S_load", "UR"} == metrics.REALTIME
     assert frozenset({"SP", "D_chord", "MCI", "CG"}) == metrics.OFFLINE
     assert {
@@ -205,15 +205,25 @@ def test_mci_centered_covariance_upper_endpoint_unreachable() -> None:
     d_c = 16
     # float64 frame: the rank statement is exact arithmetic, and in the torch-default
     # float32 frame the computed zero eigenvalue is round-off noise (9.313225746154785e-10,
-    # above a 1e-10 zero tolerance); in float64 it is 1.2576745200831851e-17.
+    # above the derived zero tolerance); in float64 it is 1.2576745200831851e-17.
     T = torch.eye(d_c, dtype=torch.float64)
     # Compute μ and M_centered manually
     mu = T.mean(dim=0)
     centered = T - mu.unsqueeze(0)
     M_centered = (centered.T @ centered) / d_c  # (1/|T|) Σ (C_t − μ)(C_t − μ)ᵀ
     eigvals = torch.linalg.eigvalsh(M_centered)
-    # Verify rank: at least one eigenvalue near 0, (d_c - 1) non-zero
-    zero_tol = 1e-10  # float64 frame: computed zero eigenvalue residual is 1.26e-17
+    # Verify rank: at least one eigenvalue near 0, (d_c - 1) non-zero.
+    # Float64 absolute tolerance derived per `governance` req-gov-18 (a):
+    # symmetric eigensolver backward error gives |E|_2 <= k * eps64 * |M|_2,
+    # with k = d_c = 16 (O(n) factor), eps64 = 2.220446049250313e-16, and
+    # |M_centered|_2 = lambda_max = 1 / d_c = 0.0625 in closed form.
+    # Hence zero_tol = d_c * eps64 * (1 / d_c) = eps64 ~= 2.2204e-16.
+    # Measured zero eigenvalue 1.2577e-17 = 0.0566 * zero_tol; the smallest
+    # non-zero eigenvalue 1 / d_c = 0.0625 is ~2.8e14 * zero_tol, so zero and
+    # non-zero stay separated by 14 orders of magnitude.
+    eps64 = torch.finfo(torch.float64).eps
+    lam_max = 1.0 / d_c  # closed-form ||M_centered||_2 = 1 / d_c
+    zero_tol = d_c * eps64 * lam_max  # k = d_c, |x| = ||M_centered||_2
     nonzero_count = int((eigvals > zero_tol).sum().item())
     assert nonzero_count == d_c - 1, (
         f"rank(M_centered) should be d_c − 1 = {d_c - 1} at |T| = d_c, got {nonzero_count} "
@@ -328,7 +338,9 @@ def test_mci_uncentered_both_endpoints_attainable_principle() -> None:
 def test_cg_zero_gradient_invariance() -> None:
     """CG(zero_grad) == 0.0 exact within abs=1e-12."""
     g = torch.zeros(16)
-    assert metrics.CG(g).item() == pytest.approx(0.0, abs=1e-12)
+    assert metrics.CG(g).item() == pytest.approx(0.0, abs=1e-12), (
+        f"actual={metrics.CG(g).item()!r}"
+    )
 
 
 def test_cg_positive_homogeneity() -> None:
@@ -351,19 +363,25 @@ def test_cg_l2_norm_closed_form() -> None:
     import math
 
     g_2d = torch.tensor([3.0, 4.0])
-    assert metrics.CG(g_2d).item() == pytest.approx(5.0, abs=1e-6)
+    assert metrics.CG(g_2d).item() == pytest.approx(5.0, abs=1e-6), (
+        f"actual={metrics.CG(g_2d).item()!r}"
+    )
 
     g_3d = torch.tensor([1.0, 2.0, 3.0])
-    assert metrics.CG(g_3d).item() == pytest.approx(math.sqrt(14.0), abs=1e-6)
+    assert metrics.CG(g_3d).item() == pytest.approx(math.sqrt(14.0), abs=1e-6), (
+        f"actual={metrics.CG(g_3d).item()!r}"
+    )
 
     g_zero = torch.zeros(8)
-    assert metrics.CG(g_zero).item() == pytest.approx(0.0, abs=1e-12)
+    assert metrics.CG(g_zero).item() == pytest.approx(0.0, abs=1e-12), (
+        f"actual={metrics.CG(g_zero).item()!r}"
+    )
 
     torch.manual_seed(0)
     g_rand = torch.randn(16)
     assert metrics.CG(g_rand).item() == pytest.approx(
         torch.linalg.norm(g_rand).item(), abs=1e-6
-    )
+    ), f"actual={metrics.CG(g_rand).item()!r}"
 
 
 def test_cg_n_eq_1_returns_magnitude() -> None:
@@ -433,7 +451,7 @@ def test_sp_orthonormal_aligned_inputs() -> None:
     sp = metrics.SP(
         centroids, assign, C
     )  # spec: SP(centroids, assignments, signatures)
-    assert sp.item() == pytest.approx(1.0, abs=1e-6)
+    assert sp.item() == pytest.approx(1.0, abs=1e-6), f"actual={sp.item()!r}"
 
 
 def test_sp_60_degree_offset() -> None:
@@ -447,7 +465,7 @@ def test_sp_60_degree_offset() -> None:
     assignments = torch.zeros(T, dtype=torch.long)
     # One expert only; SP averages per-token alignment with assigned centroid.
     sp = metrics.SP(c0.unsqueeze(0), assignments, C_t.expand(T, d_c).contiguous())
-    assert sp.item() == pytest.approx(0.5, abs=1e-6)
+    assert sp.item() == pytest.approx(0.5, abs=1e-6), f"actual={sp.item()!r}"
 
 
 def test_sp_antipodal_aligned_inputs() -> None:
@@ -463,7 +481,7 @@ def test_sp_antipodal_aligned_inputs() -> None:
     assign = torch.randint(0, N_e, (T,))
     C = -centroids[assign]  # antipode of assigned centroid for every token
     sp = metrics.SP(centroids, assign, C)
-    assert sp.item() == pytest.approx(-1.0, abs=1e-6)
+    assert sp.item() == pytest.approx(-1.0, abs=1e-6), f"actual={sp.item()!r}"
 
 
 def test_sp_skips_empty_experts() -> None:
@@ -473,7 +491,7 @@ def test_sp_skips_empty_experts() -> None:
     assign = torch.zeros(T, dtype=torch.long)  # experts 1..3 empty
     C = centroids[assign]  # perfectly aligned → SP == 1.0, not diluted by empties
     sp = metrics.SP(centroids, assign, C)
-    assert sp.item() == pytest.approx(1.0, abs=1e-6)
+    assert sp.item() == pytest.approx(1.0, abs=1e-6), f"actual={sp.item()!r}"
 
 
 def test_sp_range_containment() -> None:
@@ -600,7 +618,7 @@ def test_d_chord_orthonormal_basis() -> None:
     d_c = 16
     B = torch.eye(d_c)
     val = metrics.D_chord(B).item()
-    assert val == pytest.approx(math.sqrt(2.0), abs=1e-6)
+    assert val == pytest.approx(math.sqrt(2.0), abs=1e-6), f"actual={val!r}"
 
 
 def test_d_chord_versine_relationship() -> None:
@@ -610,7 +628,7 @@ def test_d_chord_versine_relationship() -> None:
     b = torch.nn.functional.normalize(torch.randn(16), dim=-1)
     expected = math.sqrt(2.0 * (1.0 - float(a @ b)))
     val2 = metrics.D_chord(torch.stack([a, b])).item()
-    assert val2 == pytest.approx(expected, abs=1e-6)
+    assert val2 == pytest.approx(expected, abs=1e-6), f"actual={val2!r}"
 
 
 def test_log_int_cache_matches_runtime_and_amortizes() -> None:

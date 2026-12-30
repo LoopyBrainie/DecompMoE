@@ -46,16 +46,16 @@ def test_phase_ratios_pure_function() -> None:
 
 
 def test_phase_id_at_boundary() -> None:
-    assert schedule.phase_id(0) == 0
-    assert schedule.phase_id(999) == 0
-    assert schedule.phase_id(1_000) == 1
-    assert schedule.phase_id(5_999) == 1
-    assert schedule.phase_id(6_000) == 2
-    assert schedule.phase_id(25_999) == 2
-    assert schedule.phase_id(26_000) == 3
-    assert schedule.phase_id(55_999) == 3
-    assert schedule.phase_id(56_000) == 4
-    assert schedule.phase_id(100_000) == 4
+    assert schedule.phase_id(0) == 0, f"actual={schedule.phase_id(0)!r}"
+    assert schedule.phase_id(999) == 0, f"actual={schedule.phase_id(999)!r}"
+    assert schedule.phase_id(1_000) == 1, f"actual={schedule.phase_id(1_000)!r}"
+    assert schedule.phase_id(5_999) == 1, f"actual={schedule.phase_id(5_999)!r}"
+    assert schedule.phase_id(6_000) == 2, f"actual={schedule.phase_id(6_000)!r}"
+    assert schedule.phase_id(25_999) == 2, f"actual={schedule.phase_id(25_999)!r}"
+    assert schedule.phase_id(26_000) == 3, f"actual={schedule.phase_id(26_000)!r}"
+    assert schedule.phase_id(55_999) == 3, f"actual={schedule.phase_id(55_999)!r}"
+    assert schedule.phase_id(56_000) == 4, f"actual={schedule.phase_id(56_000)!r}"
+    assert schedule.phase_id(100_000) == 4, f"actual={schedule.phase_id(100_000)!r}"
 
 
 def test_phase1_freeze_router() -> None:
@@ -177,7 +177,7 @@ def test_advisory_signals_read_only() -> None:
     anywhere in `src/` or `tests/`. req-15 Layer 2 is unimplemented and is
     registered as a hand-off in this change's proposal.
     """
-    assert schedule.phase_id(5_000) == 1
+    assert schedule.phase_id(5_000) == 1, f"actual={schedule.phase_id(5_000)!r}"
     advisory = schedule.advisory_signals(
         R_H=0.99,
         S_load=0.99,
@@ -185,7 +185,7 @@ def test_advisory_signals_read_only() -> None:
         L_sep_WB=0.99,
     )
     assert advisory["R_H"] == 0.99, f"actual={advisory['R_H']}"
-    assert schedule.phase_id(5_000) == 1
+    assert schedule.phase_id(5_000) == 1, f"actual={schedule.phase_id(5_000)!r}"
 
 
 # ---------------------------------------------------------------------------

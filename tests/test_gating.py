@@ -19,7 +19,7 @@ from decompmoe.config import MVPConfig
 
 
 def test_k_equals_two() -> None:
-    assert MVPConfig().k == 2
+    assert MVPConfig().k == 2, f"actual={MVPConfig().k!r}"
 
 
 def test_neg_inf_sentinel_used() -> None:

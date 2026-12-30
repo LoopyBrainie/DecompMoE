@@ -579,11 +579,15 @@ def test_resurrection_beta_decay() -> None:
     beta_params = torch.tensor([4.0, 8.0, 12.0])
     out = safeguards.apply_resurrection_beta_decay(beta_params, j_star=1, i=0)
     expected_j = 0.85 * 8.0
-    assert out[1].item() == pytest.approx(expected_j, abs=1e-5)  # β_{j*} ← 0.85·β_{j*}
+    assert out[1].item() == pytest.approx(expected_j, abs=1e-5), (
+        f"actual={out[1].item()!r}"
+    )  # β_{j*} ← 0.85·β_{j*}
     assert out[0].item() == pytest.approx(
         expected_j, abs=1e-5
-    )  # β_i ← 0.85·β_{j*} (old value)
-    assert out[2].item() == pytest.approx(12.0, abs=1e-5)  # untouched
+    ), f"actual={out[0].item()!r}"  # β_i ← 0.85·β_{j*} (old value)
+    assert out[2].item() == pytest.approx(12.0, abs=1e-5), (
+        f"actual={out[2].item()!r}"
+    )  # untouched
 
 
 # ---------------------------------------------------------------------------
@@ -832,8 +836,12 @@ def test_named_constants_have_spec_values() -> None:
     # = 28.8` (90% of β_max). The literal-evaluated form is FP-exact for
     # `0.95 * 32.0 == 30.4` and `0.90 * 32.0 == 28.8` (both are representable
     # in FP32 / FP64).
-    assert safeguards.BETA_SATURATION_WARN == pytest.approx(30.4, abs=1e-12)
-    assert safeguards.BETA_SATURATION_HALVE == pytest.approx(28.8, abs=1e-12)
+    assert safeguards.BETA_SATURATION_WARN == pytest.approx(30.4, abs=1e-12), (
+        f"actual={safeguards.BETA_SATURATION_WARN!r}"
+    )
+    assert safeguards.BETA_SATURATION_HALVE == pytest.approx(28.8, abs=1e-12), (
+        f"actual={safeguards.BETA_SATURATION_HALVE!r}"
+    )
 
 
 def test_max_grad_constants_principle_form() -> None:
@@ -1015,8 +1023,8 @@ def test_nan_ladder_lr_scale_equivalence_to_lr_div_10() -> None:
         f"actual={lr_scale * 10.0!r}; " + (f"nan_ladder(3)[1] = {lr_scale}; lr_scale × 10 = {lr_scale * 10.0} ≠ 1.0")
     )
     # And the literal-evaluated form: 0.1 (FP-exact match with 1/10).
-    assert lr_scale == pytest.approx(0.1, abs=1e-12)
-    assert lr_scale == pytest.approx(1.0 / 10.0, abs=1e-12)
+    assert lr_scale == pytest.approx(0.1, abs=1e-12), f"actual={lr_scale!r}"
+    assert lr_scale == pytest.approx(1.0 / 10.0, abs=1e-12), f"actual={lr_scale!r}"
 
 
 def test_nan_ladder_zero_returns_skip_per_default() -> None:

@@ -310,7 +310,9 @@ def test_gradcheck_logit_wrt_C() -> None:
 
     # THEN clause: ‖∂logit/∂C‖₂ = β·‖c‖₂ = β (‖c‖₂ == 1), exactly.
     grad = torch.autograd.grad(distance.logit(C, c_unit, beta.MAX_GRAD_PER_C), C)[0]
-    assert grad.norm().item() == pytest.approx(beta.MAX_GRAD_PER_C, abs=1e-9)
+    assert grad.norm().item() == pytest.approx(beta.MAX_GRAD_PER_C, abs=1e-9), (
+        f"actual={grad.norm().item()!r}"
+    )
 
 
 def test_grad_C_bound_is_angle_independent_in_c_i() -> None:
@@ -348,7 +350,7 @@ def test_grad_C_bound_is_angle_independent_in_c_i() -> None:
             f"actual={got!r}; " + (f"angle {deg}°: ‖∂logit/∂C‖₂ = {got}, expected β·‖c‖₂ = {want}")
         )
     # The bound is tight at every angle, so 90° carries no special privilege.
-    assert want == pytest.approx(32.0, abs=1e-9)
+    assert want == pytest.approx(32.0, abs=1e-9), f"actual={want!r}"
 
 
 def test_grad_C_derivative_has_no_norm_C_factor_off_sphere() -> None:
@@ -366,7 +368,9 @@ def test_grad_C_derivative_has_no_norm_C_factor_off_sphere() -> None:
     e1 = torch.eye(d_c, dtype=torch.double)[0]
     e2 = torch.eye(d_c, dtype=torch.double)[1]
     C_off = (2.0 * e1).requires_grad_(True)
-    assert float(C_off.detach().norm()) == pytest.approx(2.0, abs=1e-12)
+    assert float(C_off.detach().norm()) == pytest.approx(2.0, abs=1e-12), (
+        f"actual={float(C_off.detach().norm())!r}"
+    )
 
     grad = torch.autograd.grad(distance.logit(C_off, e2, b), C_off)[0]
     got = grad.norm().item()
@@ -376,8 +380,8 @@ def test_grad_C_derivative_has_no_norm_C_factor_off_sphere() -> None:
     assert got == pytest.approx(want, abs=1e-9), (
         f"actual={got!r}; " + (f"off-sphere ‖∂logit/∂C‖₂ = {got}, expected β·‖c‖₂ = {want}")
     )
-    assert got == pytest.approx(32.0, abs=1e-9)
-    assert old_form == pytest.approx(16.0, abs=1e-9)
+    assert got == pytest.approx(32.0, abs=1e-9), f"actual={got!r}"
+    assert old_form == pytest.approx(16.0, abs=1e-9), f"actual={old_form!r}"
     assert got != pytest.approx(old_form, abs=1e-6), (
         "off-sphere the exact derivative and the superseded `β·c/‖C‖` form "
         f"must disagree; both gave {got}"
@@ -410,7 +414,9 @@ def test_grad_C_bound_is_supremum_over_finite_gamma() -> None:
             f"γ = {gamma_val}: ‖∂logit/∂C‖₂ = {got!r} must be strictly below "
             f"β_max = {beta.BETA_MAX}; no finite γ attains the bound"
         )
-        assert got == pytest.approx(float(b) * e2.norm().item(), abs=1e-9)
+        assert got == pytest.approx(float(b) * e2.norm().item(), abs=1e-9), (
+            f"actual={got!r}; gamma={gamma_val!r}"
+        )
         gaps.append(beta.BETA_MAX - got)
 
     # "Approached as γ → ∞" made testable: the gap to β_max shrinks strictly
@@ -429,7 +435,7 @@ def test_grad_C_bound_is_supremum_over_finite_gamma() -> None:
 
     # The closed-range boundary value itself still evaluates to β_max.
     at_boundary = beta.BETA_MAX * e2.norm().item()
-    assert at_boundary == pytest.approx(32.0, abs=1e-9)
+    assert at_boundary == pytest.approx(32.0, abs=1e-9), f"actual={at_boundary!r}"
 
 
 def test_grad_bound_tracks_centroid_norm_with_centroid_as_grad_variable() -> None:
@@ -480,7 +486,9 @@ def test_grad_bound_tracks_centroid_norm_with_centroid_as_grad_variable() -> Non
         f"∂logit/∂c must equal β·C exactly; got ‖∂logit/∂c‖₂ = "
         f"{grad_c.norm().item()!r}"
     )
-    assert grad_c.norm().item() == pytest.approx(B * C.norm().item(), abs=1e-9)
+    assert grad_c.norm().item() == pytest.approx(B * C.norm().item(), abs=1e-9), (
+        f"actual={grad_c.norm().item()!r}"
+    )
 
 
 def test_max_grad_per_ci_is_the_centroid_side_twin_of_max_grad_per_c() -> None:
