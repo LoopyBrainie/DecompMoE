@@ -6,6 +6,7 @@ ST-09 / Req 12 — α = 0.01 (Switch-style); λ(t) staged schedule.
 from __future__ import annotations
 
 import inspect
+import math
 from pathlib import Path
 
 import pytest
@@ -204,6 +205,33 @@ def test_lambda_cosine_ramp_phase_4() -> None:
     )
     assert lam_tail == pytest.approx(0.001, abs=1e-12), (
         f"actual={lam_tail}; λ(100_000) expected 0.001"
+    )
+
+
+def test_lambda_cosine_ramp_phase4_quarter_points() -> None:
+    """Phase-4 λ(t) follows the cosine closed form at u = 0.25 and u = 0.75.
+
+    Spec: `decompmoe-skeleton req-12` fixes λ(step) = 0.5·(1 − cos(π·u))·0.001
+    with u = Clamp((step − 56_000)/8_800, 0, 1). The endpoints and midpoint
+    coincide with a linear ramp; u = 0.25 and 0.75 are discriminating points.
+    """
+    u_q, u_3q = 0.25, 0.75
+    expected_q = 0.5 * (1.0 - math.cos(math.pi * u_q)) * loss_mod.LAMBDA_MAX
+    expected_3q = 0.5 * (1.0 - math.cos(math.pi * u_3q)) * loss_mod.LAMBDA_MAX
+    linear_q = u_q * loss_mod.LAMBDA_MAX
+    assert abs(expected_q - linear_q) > 1e-5, (
+        f"actual={abs(expected_q - linear_q)!r}; fixture must discriminate "
+        "cosine from linear"
+    )
+    got_q = loss_mod._lambda_at(4, 58_200)
+    got_3q = loss_mod._lambda_at(4, 62_600)
+    assert got_q == pytest.approx(expected_q, abs=1e-12), (
+        f"actual={got_q!r}; expected cosine {expected_q!r}; "
+        f"linear would give {linear_q!r}"
+    )
+    assert got_3q == pytest.approx(expected_3q, abs=1e-12), (
+        f"actual={got_3q!r}; expected cosine {expected_3q!r}; "
+        f"linear would give {u_3q * loss_mod.LAMBDA_MAX!r}"
     )
 
 

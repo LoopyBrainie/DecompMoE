@@ -644,6 +644,36 @@ def test_centroid_driver_denominator_rejects_clamp_min() -> None:
     )
 
 
+def test_centroid_driver_empty_cell_denominator_gradient_is_finite() -> None:
+    """Implementation-pinned guard: empty-cell denominator stays finite in backward.
+
+    `decompmoe-skeleton req-18` requires the forward empty-cell fallback and
+    forbids clamp_min(ε); bare `denom = n_i` masks the forward 0/0 with
+    `torch.where` but leaves the division backward NaN when n_i = 0.
+    """
+    torch.manual_seed(0)
+    from decompmoe.extraction import CentroidDriver, Phase
+
+    N_e, d_c, T = 2, 3, 2
+    centroids = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
+    X = torch.randn(T, d_c, requires_grad=True)
+    mask = torch.zeros(T, N_e)
+    mask[:, 0] = 1.0
+    empty = [i for i in range(N_e) if float(mask[:, i].sum()) == 0.0]
+    assert empty == [1], f"actual={empty}; fixture requires one empty expert"
+
+    out = CentroidDriver(Phase.EMA_090).step(centroids, X, mask=mask)
+    assert torch.isfinite(out).all(), f"actual={out!r}; forward must be finite"
+    assert torch.equal(out[1], centroids[1]), (
+        f"actual={out[1]!r}; empty cell must preserve previous centroid"
+    )
+    (grad_X,) = torch.autograd.grad(out.sum(), (X,), allow_unused=False)
+    assert torch.isfinite(grad_X).all(), (
+        f"actual={grad_X!r}; empty-cell denominator must keep backward finite "
+        "(bare denom=n_i gives 0/0 NaN)"
+    )
+
+
 def test_spherical_norm_is_strictly_one() -> None:
     """After every CentroidDriver.step in Phases 1-4, `max_i |‖c_i‖₂ − 1.0| < 3e-7`.
 
@@ -805,6 +835,65 @@ def test_near_zero_candidate_fallback() -> None:
     )
 
 
+def test_near_zero_candidate_fallback_ema_pins_threshold_from_below() -> None:
+    """decompmoe-skeleton req-16 Invariant #3: fallback threshold is 1e-9.
+
+    Two experts straddle the threshold: candidate 0 ~0.9e-9 must fall back
+    bit-exactly to c_0; candidate 1 ~1.1e-9 must normalize. This pins both
+    sides within ±10% of the spec constant.
+    """
+    torch.manual_seed(0)
+    from decompmoe.extraction import CentroidDriver, Phase
+
+    N_e, d_c, T = 2, 4, 4
+    dtype = torch.double
+    alpha = 0.90
+    centroids = torch.nn.functional.normalize(
+        torch.randn(N_e, d_c, dtype=dtype), dim=-1
+    )
+    mask = torch.zeros(T, N_e, dtype=dtype)
+    mask[0:2, 0] = 1.0
+    mask[2:4, 1] = 1.0
+
+    def perp(v: torch.Tensor) -> torch.Tensor:
+        w = torch.randn(d_c, dtype=dtype)
+        w = w - (w @ v) * v
+        return w / w.norm()
+
+    u0, u1 = perp(centroids[0]), perp(centroids[1])
+    X = torch.randn(T, d_c, dtype=dtype)
+    X[0:2] = -9.0 * centroids[0] + 9e-9 * u0
+    X[2:4] = -9.0 * centroids[1] + 1.1e-8 * u1
+    mean0 = (mask[:, 0].unsqueeze(-1) * X).sum(dim=0) / mask[:, 0].sum()
+    mean1 = (mask[:, 1].unsqueeze(-1) * X).sum(dim=0) / mask[:, 1].sum()
+    cand0 = alpha * centroids[0] + (1.0 - alpha) * mean0
+    cand1 = alpha * centroids[1] + (1.0 - alpha) * mean1
+    norm0, norm1 = float(cand0.norm()), float(cand1.norm())
+    assert 5e-10 < norm0 < 1e-9, (
+        f"actual={norm0!r}; fallback row must lie just below 1e-9"
+    )
+    assert 1e-9 < norm1 < 2e-9, (
+        f"actual={norm1!r}; normalize row must lie just above 1e-9"
+    )
+    assert not torch.equal(
+        torch.nn.functional.normalize(cand1, dim=-1), centroids[1]
+    ), (
+        f"actual={cand1!r}; fixture must distinguish normalize from fallback"
+    )
+
+    out = CentroidDriver(Phase.EMA_090).step(centroids, X, mask=mask)
+    assert torch.isfinite(out).all(), f"actual={out!r}; output must be finite"
+    assert torch.equal(out[0], centroids[0]), (
+        f"actual={(out[0] - centroids[0]).abs().max().item()!r}; "
+        "candidate norm < 1e-9 must preserve the previous centroid bit-exactly"
+    )
+    expected1 = torch.nn.functional.normalize(cand1, dim=-1)
+    assert torch.allclose(out[1], expected1, atol=1e-12, rtol=0.0), (
+        f"actual_max_delta={(out[1] - expected1).abs().max().item()!r}; "
+        "candidate norm > 1e-9 must follow normalize(candidate)"
+    )
+
+
 def test_near_zero_candidate_fallback_phase4() -> None:
     """Phase 4 applies the same near-zero fallback as the EMA branch.
 
@@ -833,6 +922,57 @@ def test_near_zero_candidate_fallback_phase4() -> None:
     norms = out.norm(dim=-1)
     healthy = torch.cat([norms[:2], norms[3:]])
     assert (healthy - 1.0).abs().max().item() < 1e-5
+
+
+def test_near_zero_candidate_fallback_phase4_pins_threshold_from_below() -> None:
+    """decompmoe-skeleton req-18 Invariant #4: Phase-4 candidate threshold 1e-9.
+
+    Expert 0 candidate norm ~0.9e-9 must fall back to c_0; expert 1 candidate
+    norm ~1.1e-9 (> 1e-9) must normalize. Together they pin the threshold
+    within ±10% of the spec constant on both sides.
+    """
+    torch.manual_seed(0)
+    from decompmoe.extraction import CentroidDriver, Phase
+
+    N_e, d_c = 4, 8
+    dtype = torch.double
+    centroids = torch.nn.functional.normalize(
+        torch.randn(N_e, d_c, dtype=dtype), dim=-1
+    )
+    c0, c1 = centroids[0], centroids[1]
+
+    def perp(v: torch.Tensor) -> torch.Tensor:
+        w = torch.randn(d_c, dtype=dtype)
+        w = w - (w @ v) * v
+        return w / w.norm()
+
+    u0, u1 = perp(c0), perp(c1)
+    eta = 0.5
+    grad = torch.zeros(N_e, d_c, dtype=dtype)
+    grad[0] = 2.0 * c0 - 1.8e-9 * u0
+    grad[1] = 2.0 * c1 - 2.2e-9 * u1
+    cand0 = c0 - eta * grad[0]
+    cand1 = c1 - eta * grad[1]
+    assert 5e-10 < float(cand0.norm()) < 1e-9, (
+        f"actual={float(cand0.norm())!r}; row 0 must lie just below 1e-9"
+    )
+    assert 1e-9 < float(cand1.norm()) < 2e-9, (
+        f"actual={float(cand1.norm())!r}; row 1 must lie just above 1e-9"
+    )
+
+    mask = torch.full((1, N_e), 1.0 / N_e, dtype=dtype)
+    out = CentroidDriver(Phase.PROJECTED_SGD).step(
+        centroids, torch.zeros(1, d_c, dtype=dtype), mask, grad=grad, eta=eta
+    )
+    assert torch.equal(out[0], c0), (
+        f"actual={(out[0] - c0).abs().max().item()!r}; row 0 candidate norm "
+        "< 1e-9 must fall back bit-exactly"
+    )
+    expected1 = torch.nn.functional.normalize(cand1, dim=-1)
+    assert torch.allclose(out[1], expected1, atol=1e-12, rtol=0.0), (
+        f"actual_max_delta={(out[1] - expected1).abs().max().item()!r}; "
+        "row 1 candidate norm > 1e-9 must follow normalize(candidate)"
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ from __future__ import annotations
 import ast
 import importlib
 import inspect
+import math
 import pathlib
 
 import pytest
@@ -226,6 +227,12 @@ def test_lambda_at_100k_schedule_is_phase4_ramp() -> None:
     assert end == pytest.approx(loss.LAMBDA_MAX, abs=1e-12), f"actual={end}"
     tail = loss._lambda_at(4, 100_000)
     assert tail == pytest.approx(loss.LAMBDA_MAX, abs=1e-12), f"actual={tail}"
+    quarter = loss._lambda_at(4, 58_200)
+    expected_quarter = 0.5 * (1.0 - math.cos(math.pi * 0.25)) * loss.LAMBDA_MAX
+    assert quarter == pytest.approx(expected_quarter, abs=1e-12), (
+        f"actual={quarter!r}; quarter-progress point must follow the cosine "
+        "closed form, not a linear ramp"
+    )
 
 
 def test_lambda_at_rescales_with_total_steps() -> None:
@@ -546,6 +553,48 @@ def test_ur_truncates_to_the_most_recent_100_steps() -> None:
     # and the unwindowed value is genuinely different, so the test can fail
     n_active_all = int((hist > 0).any(dim=0).sum())
     assert n_active_all == 3, f"actual={n_active_all} expected 3 (pre-fix reading)"
+
+
+def test_ur_list_form_truncates_to_the_most_recent_100_steps() -> None:
+    """wayfinder req-20: UR truncates to the most recent W = 100 steps.
+
+    Boundary-only experts distinguish exact width: expert 7 is active only at
+    step 100 (first step of the window) and expert 8 only at step 99 (last
+    excluded step). First-100, last-100, last-50 and full-history counts are
+    (5, 4, 1, 9); any k < 100 drops expert 7 and any k > 100 adds expert 8.
+    """
+    N_e = 16
+    hist = torch.zeros(200, N_e)
+    hist[0:100, [0, 1, 2, 3]] = 1.0
+    hist[99, 8] = 1.0
+    hist[100:150, [4, 5]] = 1.0
+    hist[100, 7] = 1.0
+    hist[150:200, 6] = 1.0
+
+    first = int((hist[:100] > 0).any(dim=0).sum())
+    last = int((hist[100:] > 0).any(dim=0).sum())
+    last50 = int((hist[150:] > 0).any(dim=0).sum())
+    whole = int((hist > 0).any(dim=0).sum())
+    assert (first, last, last50, whole) == (5, 4, 1, 9), (
+        f"actual={(first, last, last50, whole)!r}; fixture must make every "
+        "window reading distinct and mark both W=100 boundaries"
+    )
+    ur_list = float(metrics.UR(list(hist)))
+    ur_tensor = float(metrics.UR(hist))
+    ur_window = float(metrics.UR(hist[-100:]))
+    assert ur_list == pytest.approx(4 / N_e, abs=1e-12), (
+        f"actual={ur_list!r}; expected trailing-100 union 4/16"
+    )
+    assert ur_tensor == pytest.approx(4 / N_e, abs=1e-12), (
+        f"actual={ur_tensor!r}; expected trailing-100 union 4/16"
+    )
+    assert ur_window == pytest.approx(4 / N_e, abs=1e-12), (
+        f"actual={ur_window!r}; trailing window must agree"
+    )
+    assert ur_list == pytest.approx(ur_tensor, abs=1e-12), (
+        f"actual list={ur_list!r} vs tensor={ur_tensor!r}; list and tensor "
+        "forms must agree"
+    )
 
 
 def test_ur_single_step_matches_the_spec_closed_form() -> None:

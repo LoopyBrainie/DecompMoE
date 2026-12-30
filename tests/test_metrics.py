@@ -952,6 +952,36 @@ def test_MCI_zero_tokens_raises_value_error() -> None:
     )
 
 
+def test_MCI_non_floating_input_raises_type_error() -> None:
+    """Implementation-pinned degenerate branch: MCI rejects non-float input.
+
+    The dtype guard maintains the floating-point premise of the
+    C_t ∈ S^{d_c-1} input contract (CLAUDE.md §9 invariant 1); removing it
+    lets int input return a value.
+    """
+    with pytest.raises(TypeError, match="must be floating-point"):
+        metrics.MCI(torch.ones(4, 3, dtype=torch.int64))
+    valid = metrics.MCI(torch.eye(4)).item()
+    assert valid == pytest.approx(1.0, abs=1e-12), (
+        f"actual={valid!r}; control MCI(eye(4)) must be 1.0"
+    )
+
+
+def test_MCI_all_zero_second_moment_raises_value_error() -> None:
+    """Implementation-pinned degenerate branch: MCI rejects all-zero second moment.
+
+    The total eigenvalue sum is zero, so normalized eigenvalues would be 0/0;
+    the implementation's ValueError branch fires instead of returning NaN
+    (no spec clause pins this exception).
+    """
+    with pytest.raises(ValueError, match="all eigenvalues are zero"):
+        metrics.MCI(torch.zeros(4, 3))
+    valid = metrics.MCI(torch.eye(4)).item()
+    assert valid == pytest.approx(1.0, abs=1e-12), (
+        f"actual={valid!r}; control MCI(eye(4)) must be 1.0"
+    )
+
+
 def test_CG_empty_gradient_returns_zero() -> None:
     """Implementation-pinned degenerate branch: `CG` returns scalar zero.
 

@@ -367,6 +367,34 @@ def test_voronoi_monotone_in_ne() -> None:
     assert theta_17 < theta_16, "θ_Voronoi must be strictly monotone in N_e"
 
 
+def test_canonical_voronoi_angle_rejects_domain_below_two() -> None:
+    """canonical_voronoi_angle rejects N_e < 2 or d_c < 2 with ValueError.
+
+    Spec: `decompmoe-skeleton req-6` defines the canonical angle in (0, π/2]
+    for N_e >= 2 and d_c >= 2. Both rejection branches were previously
+    uncovered; relaxing either guard returns an out-of-domain value or a bare
+    math-domain error.
+    """
+    invalid_cases = (
+        (1, 16, r"num_experts must be ≥ 2"),
+        (0, 16, r"num_experts must be ≥ 2"),
+        (-1, 16, r"num_experts must be ≥ 2"),
+        (16, 1, r"signature_dim must be ≥ 2"),
+        (16, 0, r"signature_dim must be ≥ 2"),
+        (16, -3, r"signature_dim must be ≥ 2"),
+    )
+    for num_experts, signature_dim, match in invalid_cases:
+        with pytest.raises(ValueError, match=match):
+            sphere.canonical_voronoi_angle(num_experts, signature_dim)
+
+    for parallel, signature_dim in ((2, 16), (16, 2)):
+        valid = sphere.canonical_voronoi_angle(parallel, signature_dim)
+        assert 0.0 < valid <= math.pi / 2, (
+            f"actual={valid!r} at ({parallel}, {signature_dim}); valid "
+            "boundary inputs must lie in (0, π/2]"
+        )
+
+
 def test_voronoi_canonical_mvp_value() -> None:
     """`canonical_voronoi_angle(16, 16)` solves the closed-form equation.
 

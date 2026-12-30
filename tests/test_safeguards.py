@@ -6,6 +6,8 @@ CentroidDriver.step() (Phase 4: Projected SGD + L2 re-projection).
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 import torch
 import torch.nn as nn
@@ -83,6 +85,30 @@ def test_clip_grad_norm_threshold_closed_form() -> None:
     assert post_norm == pytest.approx(1.0, abs=1e-5), (
         f"actual={post_norm!r}; " + (f"post-clip norm = {post_norm}, expected 1.0 (= max_norm); the scaling "
         f"formula g * (max/‖g‖₂) targets exactly 1.0 when ‖g‖₂ > max_norm")
+    )
+
+
+def test_clip_global_grad_norm_defaults_to_max_norm_one() -> None:
+    """decompmoe-skeleton req-12: signature default is max_norm: float = 1.0.
+
+    inspect.signature pins the declared default, and a call without max_norm
+    pins the behavioural clip norm; both fail if the default is retuned.
+    """
+    sig = inspect.signature(safeguards.clip_global_grad_norm_)
+    default = sig.parameters["max_norm"].default
+    assert default == pytest.approx(1.0, abs=1e-12), (
+        f"actual={default!r}; spec req-12 declares max_norm: float = 1.0"
+    )
+    p = nn.Parameter(torch.tensor([3.0, 4.0], dtype=torch.double))
+    p.grad = torch.tensor([3.0, 4.0], dtype=torch.double)
+    pre = safeguards.clip_global_grad_norm_(p)
+    assert pre == pytest.approx(5.0, abs=1e-6), (
+        f"actual={pre!r}; pre-clip global L2 norm must be 5.0"
+    )
+    post = p.grad.norm().item()
+    assert post == pytest.approx(1.0, abs=1e-5), (
+        f"actual={post!r}; default max_norm=1.0 must clip the post-clip norm "
+        "to 1.0 (torch's clip eps gives measured 0.99999980000004)"
     )
 
 
@@ -1147,6 +1173,52 @@ def test_should_resurrect_consec_step_boundary_exact() -> None:
     assert res_short_consec == expected_flagged, (
         f"consec=199 with len(history)=200 must still fire (history >= consec). "
         f"Got {sorted(res_short_consec)} vs expected {sorted(expected_flagged)}."
+    )
+
+
+def test_should_resurrect_window_takes_most_recent_consec_steps() -> None:
+    """decompmoe-skeleton req-12 / wayfinder req-13: trigger window is f_history[-consec:].
+
+    len(history) = 400 > consec = 200; the old and recent halves straddle the
+    dead-expert threshold, so reversing the slice direction swaps the exact
+    flagged set between empty and all 16 experts.
+    """
+    N_e = 16
+    threshold = 1.0 / (2.0 * N_e)
+    below, above = 0.02, 0.04
+    assert below < threshold < above, (
+        f"actual=below={below!r}, threshold={threshold!r}, above={above!r}; "
+        "fixture must straddle the dead-expert threshold"
+    )
+    late_high = [[below] * N_e for _ in range(200)] + [[above] * N_e for _ in range(200)]
+    late_low = [[above] * N_e for _ in range(200)] + [[below] * N_e for _ in range(200)]
+    assert len(late_high) == 400 and len(late_low) == 400, (
+        f"actual={len(late_high)!r}/{len(late_low)!r}; history must be 400 "
+        "steps (len > consec)"
+    )
+
+    res = safeguards.should_resurrect(
+        late_high,
+        current_step=3000,
+        last_resurrection_step=0,
+        N_e=N_e,
+        consec=200,
+    )
+    assert res == set(), (
+        f"actual={sorted(res)}; trailing-200 window is all above threshold, "
+        "so no expert may be flagged"
+    )
+
+    res_rev = safeguards.should_resurrect(
+        late_low,
+        current_step=3000,
+        last_resurrection_step=0,
+        N_e=N_e,
+        consec=200,
+    )
+    assert res_rev == set(range(N_e)), (
+        f"actual={sorted(res_rev)}; trailing-200 window is all below "
+        f"threshold, so all {N_e} experts must be flagged"
     )
 
 
