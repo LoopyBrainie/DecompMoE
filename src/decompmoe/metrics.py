@@ -16,9 +16,6 @@ from decompmoe.loss import compute_L_sep as _compute_L_sep_internal
 
 REALTIME: Final[frozenset[str]] = frozenset({"L_sep", "R_H", "S_load", "UR"})
 
-# Named zero-sentinel for degenerate/empty-input returns (NOT a metric stub —
-# the four offline closed forms below are fully implemented).
-_ZERO = torch.zeros(())
 OFFLINE: Final[frozenset[str]] = frozenset({"SP", "D_chord", "MCI", "CG"})
 
 # Cached `log(float(n))` for R_H entropy normalization. Input `n` is bounded
@@ -100,7 +97,7 @@ def UR(f_per_expert_history) -> Tensor:
     """
     if isinstance(f_per_expert_history, list):
         if len(f_per_expert_history) == 0:
-            return _ZERO
+            return torch.zeros(())
         stacked = torch.stack(f_per_expert_history[-_UR_WINDOW_STEPS:], dim=0)
     else:
         stacked = f_per_expert_history
@@ -168,10 +165,28 @@ def D_chord(c_centroids: Tensor) -> Tensor:
 
     Spec: D_chord(c_i, c_j) = √(2 · versine θ_ij) with versine θ = 1 − cos θ,
     i.e. √(2·(1 − cᵢᵀcⱼ)). Orthonormal basis → √2 exact. O(N_e²).
+
+    Undefined aggregate for ``N_e < 2``: the closed form has denominator
+    ``N_e(N_e - 1)``, so an empty pair set has no mean. The spec leaves this
+    degenerate branch silent; the implementation follows ``SP``'s
+    undefined-aggregate ``NaN`` sentinel rather than the ``R_H``/``MCI``
+    invalid-input ``ValueError`` precedent, because ``N_e = 1`` is a
+    shape-valid input whose pair set is merely empty. Returns a fresh ``NaN``
+    scalar sentinel: a legitimate live measurement can be bit-exact ``0.0``
+    (for example two coincident unit centroids), so ``0.0`` must not encode
+    undefinedness. ``NaN`` lies outside the finite range and must not be
+    clamped or read as a range violation.
     """
     N_e = c_centroids.shape[0]
     if N_e < 2:
-        return _ZERO
+        out_dtype = (
+            c_centroids.dtype
+            if c_centroids.is_floating_point()
+            else torch.get_default_dtype()
+        )
+        return torch.full(
+            (), float("nan"), dtype=out_dtype, device=c_centroids.device
+        )
     sims = c_centroids @ c_centroids.T
     iu = torch.triu_indices(N_e, N_e, offset=1)
     pair_sims = sims[iu[0], iu[1]]
@@ -234,7 +249,7 @@ def CG(grad: Tensor) -> Tensor:
             f"dtype={getattr(grad, 'dtype', None)}"
         )
     if grad.numel() == 0:
-        return _ZERO
+        return grad.new_zeros(())
     return torch.linalg.norm(grad)
 
 

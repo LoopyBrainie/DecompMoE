@@ -804,19 +804,82 @@ def test_R_H_n_less_than_two_raises_value_error() -> None:
     )
 
 
-def test_D_chord_fewer_than_two_centroids_returns_zero() -> None:
-    """Implementation-pinned degenerate branch: `D_chord` returns 0 for `N_e < 2`.
+@pytest.mark.parametrize(
+    "c",
+    [
+        torch.tensor([[1.0, 0.0]]),
+        torch.empty(0, 2),
+        torch.tensor([[1.0, 0.0]], dtype=torch.float64),
+    ],
+)
+def test_D_chord_fewer_than_two_centroids_returns_nan(c: torch.Tensor) -> None:
+    """Implementation-pinned degenerate branch: `N_e < 2` returns a fresh NaN.
 
-    No per-branch spec clause pins this; the pairwise mean over an empty pair
-    set is guarded by an explicit early return of the scalar zero sentinel.
+    The spec leaves this branch silent; the NaN convention follows `SP`'s
+    undefined-aggregate sentinel rather than the `R_H`/`MCI` invalid-input
+    `ValueError` precedent. The closed form has denominator `N_e(N_e - 1)`, so
+    the pairwise mean over an empty pair set is undefined. A legal live
+    measurement can be bit-exact `0.0` (two coincident unit centroids), so
+    `0.0` cannot encode undefinedness.
     """
-    for c in (torch.tensor([[1.0, 0.0]]), torch.empty(0, 2)):
-        r = metrics.D_chord(c)
-        assert r.item() == pytest.approx(0.0, abs=1e-12), (
-            f"actual={r.item()!r}; D_chord with N_e={c.shape[0]} must return 0.0"
-        )
-        assert r.ndim == 0, f"actual ndim={r.ndim}; expected scalar"
-        assert torch.isfinite(r), f"actual={r!r}; expected finite"
+    torch.manual_seed(0)
+    r = metrics.D_chord(c)
+    assert torch.isnan(r), (
+        f"actual={r!r}; D_chord with N_e={c.shape[0]} must return NaN sentinel"
+    )
+    assert r.ndim == 0, f"actual ndim={r.ndim}; expected scalar"
+    assert r.dtype == c.dtype, (
+        f"actual dtype={r.dtype}; expected input dtype={c.dtype}"
+    )
+    assert not torch.isfinite(r), f"actual={r!r}; NaN must be non-finite"
+    assert r.item() != 0.0, f"actual={r.item()!r}; undefined must not equal 0.0"
+
+
+def test_D_chord_undefined_sentinel_is_distinguishable_from_live_zero() -> None:
+    """Implementation-pinned sentinel: undefined `D_chord` differs from live 0.
+
+    The spec leaves the degenerate branch silent; the NaN convention follows
+    `SP`'s undefined-aggregate sentinel. Coincident unit centroids yield
+    `sqrt(2 * (1 - 1)) == 0.0` exactly. The undefined `N_e < 2` state must
+    therefore lie outside the finite range, not reuse that legal output.
+    """
+    torch.manual_seed(0)
+    live = metrics.D_chord(torch.tensor([[1.0, 0.0], [1.0, 0.0]]))
+    assert live.item() == 0.0, (
+        f"actual={live.item()!r}; coincident centroids must be bit-exact zero"
+    )
+    assert torch.isfinite(live), f"actual={live!r}; live zero must be finite"
+    assert torch.equal(live, torch.zeros_like(live)), (
+        f"live witness must be bit-identical to tensor(0.), got {live!r}"
+    )
+
+    dead1 = metrics.D_chord(torch.tensor([[1.0, 0.0]]))
+    dead0 = metrics.D_chord(torch.empty(0, 2))
+    for dead in (dead1, dead0):
+        assert torch.isnan(dead), f"expected NaN sentinel, got {dead!r}"
+        assert not torch.isfinite(dead), f"expected non-finite NaN, got {dead!r}"
+    assert dead1.item() != live.item(), (
+        f"undefined={dead1.item()!r} must differ from live={live.item()!r}"
+    )
+
+
+def test_D_chord_undefined_return_is_not_shared_mutable_state() -> None:
+    """Implementation-pinned branch: each undefined `D_chord` owns fresh storage."""
+    torch.manual_seed(0)
+    c = torch.tensor([[1.0, 0.0]])
+    a = metrics.D_chord(c)
+    b = metrics.D_chord(c)
+    assert a is not b, "two undefined returns must not be the same tensor object"
+    assert a.data_ptr() != b.data_ptr(), (
+        "two undefined returns must not share storage"
+    )
+    a.zero_()
+    assert torch.isnan(metrics.D_chord(c)), (
+        "in-place mutation of one return must not corrupt later calls"
+    )
+    assert torch.isnan(b), (
+        "in-place mutation of one return must not corrupt a sibling return"
+    )
 
 
 def test_MCI_zero_tokens_raises_value_error() -> None:
@@ -848,3 +911,55 @@ def test_CG_empty_gradient_returns_zero() -> None:
     )
     assert r.ndim == 0, f"actual ndim={r.ndim}; expected scalar"
     assert torch.isfinite(r), f"actual={r!r}; expected finite"
+
+
+def test_ur_empty_history_return_is_not_shared_mutable_state() -> None:
+    """`UR([])` must return fresh storage, never a module-level tensor."""
+    torch.manual_seed(0)
+    a = metrics.UR([])
+    b = metrics.UR([])
+    assert a is not b, "two empty-history UR returns must not be the same object"
+    assert a.data_ptr() != b.data_ptr(), (
+        "two empty-history UR returns must not share storage"
+    )
+    assert a.ndim == 0, f"actual ndim={a.ndim}; expected scalar"
+    assert float(a) == 0.0, f"actual={float(a)!r}; UR([]) must be zero"
+    assert b.item() == 0.0, f"actual={b.item()!r}; UR([]) must be zero"
+
+    a.add_(7.0)
+    assert float(metrics.UR([])) == 0.0, "mutating one return must not poison later UR"
+    assert float(metrics.CG(torch.empty(0))) == 0.0, (
+        "mutating one UR return must not poison CG"
+    )
+    cg = metrics.CG(torch.empty(0))
+    cg.add_(5.0)
+    assert float(metrics.UR([])) == 0.0, "mutating a CG return must not poison UR"
+    assert float(metrics.CG(torch.empty(0))) == 0.0, (
+        "mutating a CG return must not poison later CG"
+    )
+
+
+def test_cg_empty_gradient_return_is_not_shared_mutable_state() -> None:
+    """`CG(empty)` returns fresh scalar storage and preserves input dtype."""
+    torch.manual_seed(0)
+    a = metrics.CG(torch.empty(0))
+    b = metrics.CG(torch.empty(0))
+    assert a is not b, "two empty-gradient CG returns must not be the same object"
+    assert a.data_ptr() != b.data_ptr(), (
+        "two empty-gradient CG returns must not share storage"
+    )
+    assert a.ndim == 0, f"actual ndim={a.ndim}; expected scalar"
+    assert a.item() == 0.0, f"actual={a.item()!r}; CG(empty) must be zero"
+
+    r64 = metrics.CG(torch.empty(0, dtype=torch.float64))
+    assert r64.dtype == torch.float64, (
+        f"actual dtype={r64.dtype}; CG(empty float64) must preserve dtype"
+    )
+    assert r64.ndim == 0, f"actual ndim={r64.ndim}; expected scalar"
+    assert r64.item() == 0.0, f"actual={r64.item()!r}; CG(empty float64) must be zero"
+
+    a.add_(5.0)
+    assert float(metrics.CG(torch.empty(0))) == 0.0, (
+        "mutating one CG return must not poison later CG"
+    )
+    assert float(metrics.UR([])) == 0.0, "mutating a CG return must not poison UR"

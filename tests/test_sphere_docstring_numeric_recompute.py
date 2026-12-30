@@ -322,24 +322,48 @@ def test_cap_area_is_exactly_half_iff_sine_is_exactly_one() -> None:
 def _replicate_cap_radius(area: float, signature_dim: int) -> float:
     """Re-implementation of `_cap_radius`'s DOCUMENTED algorithm.
 
-    The contract `_cap_radius` declares is: bracket `[0, pi]`, bisect until
-    `hi - lo < 1e-13`, return the bracket MIDPOINT. This replication states
-    that contract as executable code so the implementation can be checked
-    against it -- a tolerance change, a midpoint-to-endpoint change, or a
-    bracket change all fail here.
+    For `area <= 0.5` the contract is `[0, pi]`, comparing `_cap_area(mid)` to
+    `area`, bisecting until `hi - lo < 1e-13`, and returning the bracket
+    MIDPOINT. For `area > 0.5` it inverts the cancellation-free complement
+    `half(mid) = 1 - area` on `[pi/2, pi]` with the same bracket and midpoint;
+    `area == 1` returns `pi` exactly. This replication states that contract as
+    executable code so the implementation can be checked against it -- a
+    tolerance change, a midpoint-to-endpoint change, or a bracket change all
+    fail here.
 
     It is a replication of a CONTRACT, not a copy of the implementation:
-    the two are written independently, so a defect in one is not mirrored
-    by the other.
+    the two are written independently, so a control-flow defect in one is
+    not mirrored by the other. It deliberately shares `sphere._cap_area` and
+    `sphere._betainc_regularized`, so it constrains only the bisection
+    contract (bracket, tolerance, midpoint), not quadrature accuracy; the
+    independent quadrature guards are the mpmath root tests and the numeric
+    recomputation tests.
     """
     if not 0.0 <= area <= 1.0:
         raise ValueError("cap area must lie in [0, 1]")
     if area == 0.0:
         return 0.0
-    lo, hi = 0.0, math.pi
+    if area == 1.0:
+        return math.pi
+    if area <= 0.5:
+        lo, hi = 0.0, math.pi
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if sphere._cap_area(mid, signature_dim) < area:
+                lo = mid
+            else:
+                hi = mid
+            if hi - lo < 1e-13:
+                break
+        return 0.5 * (lo + hi)
+    target = 1.0 - area
+    lo, hi = math.pi / 2.0, math.pi
     for _ in range(200):
         mid = 0.5 * (lo + hi)
-        if sphere._cap_area(mid, signature_dim) < area:
+        half = 0.5 * sphere._betainc_regularized(
+            math.sin(mid) ** 2, (signature_dim - 1) / 2.0, 0.5
+        )
+        if half > target:
             lo = mid
         else:
             hi = mid
@@ -348,7 +372,21 @@ def _replicate_cap_radius(area: float, signature_dim: int) -> float:
     return 0.5 * (lo + hi)
 
 
-@pytest.mark.parametrize("target", [0.5, 0.25, 1.0 / 16, 1.0 / 64, 0.03125])
+@pytest.mark.parametrize(
+    "target",
+    [
+        0.5,
+        0.25,
+        1.0 / 16,
+        1.0 / 64,
+        0.03125,
+        0.75,
+        0.999,
+        0.99999999999,
+        math.nextafter(1.0, 0.0),
+        1.0,
+    ],
+)
 def test_cap_radius_matches_its_documented_algorithm(target: float) -> None:
     """The bisection's `break < 1e-13` bracket and midpoint return.
 

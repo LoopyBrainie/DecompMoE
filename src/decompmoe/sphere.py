@@ -289,6 +289,13 @@ its true closed-form residual is documented in
 """
 
 
+def _cap_half_area(theta: float, signature_dim: int) -> float:
+    """Half-cap integral `½ · I_{sin²θ}((d_c − 1)/2, ½)` (private)."""
+    return 0.5 * _betainc_regularized(
+        math.sin(theta) ** 2, (signature_dim - 1) / 2.0, 0.5
+    )
+
+
 def _cap_area(theta: float, signature_dim: int) -> float:
     """Area fraction of the spherical cap of half-angle `theta` on
     `S^{signature_dim - 1}`, for `theta` in `(0, pi)`.
@@ -297,18 +304,29 @@ def _cap_area(theta: float, signature_dim: int) -> float:
     `theta > pi/2` it is the reflection `1 − ½ · I_{sin²θ}((d_c − 1)/2, ½)`.
     The reflected branch is required for totality: `G(pi/2) = 0.5`, so a cell
     holding more than half the sphere has no solution in the small-cap branch
-    alone.
+    alone. Because the reflection `1 - half` rounds to `1.0` once `half` is
+    below float64 resolution, `_cap_radius` inverts the cancellation-free
+    complement `half(theta) = 1 - area` for `area > 0.5`.
     """
-    half = 0.5 * _betainc_regularized(
-        math.sin(theta) ** 2, (signature_dim - 1) / 2.0, 0.5
-    )
+    half = _cap_half_area(theta, signature_dim)
     if theta <= math.pi / 2.0:
         return half
     return 1.0 - half
 
 
 def _cap_radius(area: float, signature_dim: int) -> float:
-    """Inverse of `_cap_area` on `[0, 1]`, by bisection on `(0, pi)`.
+    """Inverse of `_cap_area` on `[0, 1]`.
+
+    For `area <= 0.5`, bisect on `(0, pi)` against `_cap_area`. For
+    `area > 0.5`, invert the cancellation-free complement
+    `half(theta) = 1 - area` by bisection on `[pi/2, pi]`. The endpoints are
+    pinned exactly: `_cap_radius(0, d_c) == 0` and
+    `_cap_radius(1, d_c) == pi`.
+
+    The `area > 0.5` branch avoids reflection cancellation near `area = 1`,
+    but the float64 `sin²θ` plateau near `pi/2` still limits accuracy in a
+    narrow band immediately above `area = 0.5`; `voronoi_angle`'s quantized
+    cell areas do not reach that band.
 
     `canonical_voronoi_angle(N_e, d_c)` is `1/N_e` inverted through this
     function, which is what makes the measurement layer commensurable with
@@ -318,10 +336,24 @@ def _cap_radius(area: float, signature_dim: int) -> float:
         raise ValueError(f"cap area must lie in [0, 1]; got {area}")
     if area == 0.0:
         return 0.0
-    lo, hi = 0.0, math.pi
+    if area == 1.0:
+        return math.pi
+    if area <= 0.5:
+        lo, hi = 0.0, math.pi
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if _cap_area(mid, signature_dim) < area:
+                lo = mid
+            else:
+                hi = mid
+            if hi - lo < 1e-13:
+                break
+        return 0.5 * (lo + hi)
+    target = 1.0 - area
+    lo, hi = math.pi / 2.0, math.pi
     for _ in range(200):
         mid = 0.5 * (lo + hi)
-        if _cap_area(mid, signature_dim) < area:
+        if _cap_half_area(mid, signature_dim) > target:
             lo = mid
         else:
             hi = mid

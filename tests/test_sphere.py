@@ -1168,6 +1168,176 @@ def test_voronoi_angle_honours_centroid_dtype() -> None:
     )
 
 
+@pytest.mark.parametrize("d_c", [16, 64])
+@pytest.mark.parametrize("area", [0.99999999999, math.nextafter(1.0, 0.0)])
+def test_cap_radius_reflected_branch_inverts_complement_equation(
+    area: float, d_c: int
+) -> None:
+    """Above half area, `_cap_radius` inverts the cancellation-free complement.
+
+    `G(theta) = 1 - half(theta)` on the reflected branch, so `G(theta) = area`
+    is equivalent to `half(theta) = 1 - area`. Solving that equation avoids
+    losing the tiny `1 - area` when `half(theta)` rounds into the `1.0` endpoint.
+    """
+    torch.manual_seed(0)
+    r = sphere._cap_radius(area, d_c)
+    assert r > math.pi / 2.0, (
+        f"actual_radius={r}; area={area} must land on the reflected branch"
+    )
+    half = 0.5 * sphere._betainc_regularized(
+        math.sin(r) ** 2, (d_c - 1) / 2.0, 0.5
+    )
+    target = 1.0 - area
+    assert half == pytest.approx(target, rel=1e-9, abs=1e-24), (
+        f"actual_half={half}; expected complement target={target} at area={area}"
+    )
+
+
+def _reflected_cap_root_mpmath(area: float, d_c: int) -> float:
+    """Independent 50-digit root of `0.5 * I_x(a, 0.5) = 1 - area`."""
+    import mpmath
+
+    mpmath.mp.dps = 50
+    target = mpmath.mpf(1) - mpmath.mpf(area)
+    a = (mpmath.mpf(d_c) - 1) / 2
+    b = mpmath.mpf(1) / 2
+    lo, hi = mpmath.pi / 2, mpmath.pi
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        x = mpmath.sin(mid) ** 2
+        half = mpmath.mpf(1) / 2 * mpmath.betainc(
+            a, b, 0, x, regularized=True
+        )
+        if half > target:
+            lo = mid
+        else:
+            hi = mid
+    return float((lo + hi) / 2)
+
+
+@pytest.mark.parametrize("d_c", [2, 3, 16, 64])
+@pytest.mark.parametrize(
+    "area",
+    [0.999, 0.99999999999, math.nextafter(1.0, 0.0)],
+)
+def test_cap_radius_reflected_branch_matches_high_precision_root(
+    area: float, d_c: int
+) -> None:
+    """The reflected branch matches an independent 50-digit equation root.
+
+    The high-precision root solves `0.5 * I_x(a, 0.5) = 1 - area` on
+    `[pi/2, pi]` with mpmath, so it does not inherit any quadrature error from
+    `sphere._betainc_regularized`. `d_c = 2` is included because the spec's
+    affine degeneration `G(theta) = theta / pi` is reachable via
+    `voronoi_angle` on the reflected branch.
+    """
+    torch.manual_seed(0)
+    expected = _reflected_cap_root_mpmath(area, d_c)
+    got = sphere._cap_radius(area, d_c)
+    assert got == pytest.approx(expected, abs=1e-12), (
+        f"actual={got} rad; expected mpmath root={expected} rad at "
+        f"d_c={d_c}, area={area}"
+    )
+
+
+@pytest.mark.parametrize("d_c", [2, 3, 16, 64])
+def test_cap_radius_reachable_area_above_half_matches_high_precision_root(
+    d_c: int,
+) -> None:
+    """The smallest MC-reachable area above 0.5 lands outside the pi/2 band.
+
+    `voronoi_angle` quantizes cell areas in steps of `1 / VORONOI_AREA_SAMPLES`,
+    so the smallest reachable area above `0.5` is `0.5 + 1e-6`. This guards
+    the reachable-input regime just outside the `sin²θ` float64 plateau.
+    """
+    torch.manual_seed(0)
+    area = 0.5 + 1.0 / sphere.VORONOI_AREA_SAMPLES
+    expected = _reflected_cap_root_mpmath(area, d_c)
+    got = sphere._cap_radius(area, d_c)
+    assert got == pytest.approx(expected, abs=1e-10), (
+        f"actual={got} rad; expected mpmath root={expected} rad at "
+        f"d_c={d_c}, area={area}"
+    )
+
+
+@pytest.mark.parametrize("d_c", [2, 3, 16, 64])
+def test_cap_radius_unit_area_equals_pi(d_c: int) -> None:
+    """`G(pi) == 1` and `G` strictly increases, so `G^{-1}(1) == pi`."""
+    torch.manual_seed(0)
+    assert sphere._cap_area(math.pi, d_c) == 1.0, (
+        f"actual={sphere._cap_area(math.pi, d_c)}; G(pi) must be 1.0"
+    )
+    assert sphere._cap_area(math.pi - 1.0, d_c) < 1.0, (
+        f"actual={sphere._cap_area(math.pi - 1.0, d_c)}; G must increase toward pi"
+    )
+    assert sphere._cap_radius(1.0, d_c) == pytest.approx(math.pi, abs=1e-13), (
+        f"actual={sphere._cap_radius(1.0, d_c)} rad; expected pi at d_c={d_c}"
+    )
+
+
+def test_voronoi_angle_fully_coincident_centroids_is_pi_over_n_e() -> None:
+    """Sixteen coincident unit centroids give area vector (1, 0, ..., 0).
+
+    All probes tie on the same centroid and `argmax` picks index 0, so
+    `theta_hat = (1/N_e) * sum G^{-1}(A_i) = (pi + 0) / N_e = pi / N_e`.
+    This guards both `G^{-1}(1) = pi` and `G^{-1}(0) = 0` through the public
+    measurement layer.
+    """
+    torch.manual_seed(0)
+    N_e, d_c = 16, 16
+    centroids = torch.eye(d_c)[0:1].repeat(N_e, 1)
+    theta = sphere.voronoi_angle(centroids)
+    assert theta == pytest.approx(math.pi / N_e, abs=1e-12), (
+        f"actual={theta} rad; expected pi/{N_e}={math.pi / N_e} rad"
+    )
+    assert math.degrees(theta) == pytest.approx(180.0 / N_e, abs=1e-9), (
+        f"actual={math.degrees(theta)} deg; expected {180.0 / N_e} deg"
+    )
+
+
+@pytest.mark.parametrize(
+    "area, expected",
+    [
+        (1.0 / 16, 1.173547425919682),
+        (1.0 / 64, 1.0205068247837297),
+        (0.5, 1.5707963162581635),
+    ],
+)
+def test_cap_radius_small_cap_branch_impl_frame_values_do_not_drift(
+    area: float, expected: float
+) -> None:
+    """`area <= 0.5` keeps the recorded impl-frame bisection outputs.
+
+    These are the implementation-frame values recorded in the spec (the
+    canonical roots differ: `1.1735474259197175` / `1.0205068247837132`;
+    the spec tolerance is `abs=1e-6`). Pinning them at `abs=1e-15` guards
+    against bisection-bracket drift, not against a spec tolerance breach.
+    """
+    torch.manual_seed(0)
+    got = sphere._cap_radius(area, 16)
+    assert got == pytest.approx(expected, abs=1e-15), (
+        f"actual={got} rad; expected={expected} rad at area={area}"
+    )
+
+
+@pytest.mark.parametrize(
+    "area, canonical_root",
+    [
+        (1.0 / 16, 1.1735474259197175),
+        (1.0 / 64, 1.0205068247837132),
+    ],
+)
+def test_cap_radius_small_cap_canonical_roots_within_spec_tolerance(
+    area: float, canonical_root: float
+) -> None:
+    """The small-cap outputs stay within the spec's canonical-root tolerance."""
+    torch.manual_seed(0)
+    got = sphere._cap_radius(area, 16)
+    assert got == pytest.approx(canonical_root, abs=1e-6), (
+        f"actual={got} rad; canonical root={canonical_root} rad at area={area}"
+    )
+
+
 def test_voronoi_angle_reflected_cap_branch_n_e_2() -> None:
     """The `theta > pi/2` branch of the cap-area function is reachable and used.
 
