@@ -208,10 +208,13 @@ def test_should_resurrect_rate_limit_boundary() -> None:
 
     Derivation: the deferral predicate `D(Δ) = [Δ < R]` is monotone
     non-increasing in `Δ` with a single jump point, so `{Δ : Δ < R}` is a
-    down-open ray and `{Δ : Δ ≥ R}` an up-closed ray. The half-open windows
-    `[t, t + R)` partition the step axis into disjoint R-long blocks, and two
-    events share a block iff `Δ < R` — which is exactly the guard at
-    ``safeguards.py::should_resurrect``.
+    down-open ray and `{Δ : Δ ≥ R}` an up-closed ray. The sliding windows
+    `{[t, t + R) : t ∈ ℤ}` are OVERLAPPING, NOT a partition (`[0, R)` and
+    `[1, R + 1)` share `R − 1` elements); the equivalence is the per-pair
+    existence claim `∃t. t ≤ t₁ < t₂ < t + R ⟺ t₂ − t₁ < R`, never a global
+    block structure. The aligned blocks `{[kR, (k+1)R)}` do NOT satisfy it
+    (e.g. `t₁ = R − 1, t₂ = R` has `Δ = 1 < R` yet straddles two blocks).
+    This is exactly the guard at ``safeguards.py::should_resurrect``.
 
     The `≤` alternative is refuted by an R-aligned event stream
     `0, 1000, 2000, 3000, …`: under `≤` each `Δ = 1000` is deferred and

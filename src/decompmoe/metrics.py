@@ -45,14 +45,15 @@ def R_H(p: Tensor) -> Tensor:
 
     Uses the convention `0·log 0 = 0`: zero-probability terms contribute exactly
     zero and no probability floor is applied, so a one-hot distribution returns
-    0.0 exactly. `n < 2` is rejected because `log(N_e) = 0` there.
+    0.0 exactly. `n < 2` is rejected because the normalization `log(N_e)` is
+    `0` for `n = 1` and undefined (`-∞`) for `n = 0`.
     """
     n = p.shape[-1]
     if n < 2:
-        # Spec Req 20: R_H ∈ [0, 1] is only defined for n ≥ 2 (entropy
-        # normalization requires log n > 0). n=0 or n=1 returns NaN from
-        # log(0)/log(1) — raise explicitly so callers don't silently
-        # propagate NaN downstream.
+        # Spec Req 20: R_H ∈ [0, 1] is only defined for n ≥ 2 (normalization
+        # requires log n > 0). n = 1 gives log(1) = 0 (0/0), while n = 0
+        # gives log(0) = -inf (undefined); raise explicitly so callers don't
+        # silently propagate invalid output downstream.
         raise ValueError(
             f"R_H: n must be >= 2 for valid entropy normalization, got n={n}"
         )

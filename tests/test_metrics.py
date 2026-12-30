@@ -41,7 +41,6 @@ def test_R_H_one_hot_closed_form_is_exact_zero() -> None:
     p[0] = 1.0
     got = metrics.R_H(p)
     assert float(got) == 0.0, f"actual={float(got)!r}; expected exact 0.0"
-    assert float(got) == pytest.approx(0.0, abs=1e-12)
     p64 = torch.zeros(16, dtype=torch.float64)
     p64[0] = 1.0
     assert float(metrics.R_H(p64)) == 0.0, (
@@ -63,7 +62,10 @@ def test_R_H_zero_mass_and_tiny_positive_are_distinguishable() -> None:
         / math.log(16)
     )
     got = float(metrics.R_H(p))
-    assert got == pytest.approx(expected, abs=1e-20), (
+    # float64 roundoff bound: 8·eps64·|expected| ≈ 4.4e-33; the old clamp_min
+    # floor returned ~1.49e-10, far outside this bound.
+    abs_tol = 8 * torch.finfo(torch.float64).eps * abs(expected)
+    assert got == pytest.approx(expected, abs=abs_tol), (
         f"actual={got!r}; expected={expected!r}"
     )
     assert got > 0.0, f"actual={got!r}; tiny positive mass must contribute"
@@ -644,9 +646,11 @@ def test_log_int_cache_matches_runtime_and_amortizes() -> None:
     # 3. R_H numerical output matches the closed form with the same divisor
     torch.manual_seed(0)
     p = torch.softmax(torch.randn(8, 16), dim=-1)
+    p[:, -1] = 0.0
+    p = p / p.sum(dim=-1, keepdim=True)
     r_h_optimized = metrics.R_H(p)
-    p_safe = p.clamp_min(1e-12)
-    expected = -(p_safe * p_safe.log()).sum(dim=-1) / runtime
+    terms = torch.where(p > 0, p * p.log(), torch.zeros_like(p))
+    expected = -terms.sum(dim=-1) / runtime
     assert torch.allclose(r_h_optimized, expected, atol=1e-6, rtol=0.0), (
         f"actual={r_h_optimized}, expected {expected}"
     )

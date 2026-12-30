@@ -117,9 +117,14 @@ def test_local_softmax_has_no_redundant_isinf_where_wrapper() -> None:
         "expected exactly 1 on row_max"
     )
     isinf_arg = isinf_calls[0].args[0]
-    assert isinstance(isinf_arg, ast.Name) and isinf_arg.id == "row_max", (
-        f"actual={ast.unparse(isinf_arg)}; expected torch.isinf(row_max)"
+    assert not (
+        isinstance(isinf_arg, ast.Name) and isinf_arg.id == "masked_logits"
+    ), (
+        f"actual={ast.unparse(isinf_arg)}; isinf must not inspect masked_logits"
     )
+    assert any(
+        node is isinf_calls[0] for node in ast.walk(where_calls[0].args[0])
+    ), "the unique torch.isinf must appear in the unique where condition"
 
 
 def test_local_softmax_neg_inf_entries_are_exact_zero_closed_form() -> None:
@@ -158,7 +163,14 @@ def test_local_softmax_neg_inf_entries_are_exact_zero_closed_form() -> None:
     masked_grad_value = masked_grad.grad
     ref_grad_value = ref_input.grad
     assert masked_grad_value is not None and ref_grad_value is not None
-    assert torch.allclose(masked_grad_value, ref_grad_value, atol=1e-6, rtol=0.0), (
+    assert (masked_grad_value[~active] == 0.0).all(), (
+        f"actual={masked_grad_value[~active].tolist()}; "
+        "masked gradients must be exact zero"
+    )
+    grad_atol = 8 * torch.finfo(torch.float32).eps
+    assert torch.allclose(
+        masked_grad_value, ref_grad_value, atol=grad_atol, rtol=0.0
+    ), (
         "actual max grad diff="
         f"{(masked_grad_value - ref_grad_value).abs().max().item():.3e}"
     )
