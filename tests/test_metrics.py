@@ -152,6 +152,33 @@ def test_offline_uses_d_chord_name() -> None:
     assert frozenset({"SP", "D_chord", "MCI", "CG"}) == metrics.OFFLINE
 
 
+def test_metrics_module_docstring_offline_names_match_exported_offline_set() -> None:
+    """Module docstring's Offline line names == exported `OFFLINE` set.
+
+    The spec requires the exported OFFLINE names to use `D_chord` (not the
+    implementation alias `D_c`); a stale alias in the module docstring is the
+    same drift as a stale constant. The docstring is a restatement of
+    `metrics.OFFLINE`, so its Offline line must enumerate exactly that set.
+    """
+    doc = metrics.__doc__ or ""
+    offline_line = next(
+        (line for line in doc.splitlines() if line.strip().startswith("Offline:")),
+        None,
+    )
+    assert offline_line is not None, (
+        f"actual={doc!r}; expected an 'Offline:' line in the module docstring"
+    )
+    raw_names = offline_line.split("Offline:", 1)[1]
+    doc_names = frozenset(
+        part.strip().rstrip(".")
+        for part in raw_names.split(",")
+        if part.strip().rstrip(".")
+    )
+    assert doc_names == metrics.OFFLINE, (
+        f"actual={sorted(doc_names)!r}; expected={sorted(metrics.OFFLINE)!r}"
+    )
+
+
 def test_mci_uniform_token_distribution() -> None:
     """Uniform token distribution (each e_j repeated k times) → MCI == 1.0.
 

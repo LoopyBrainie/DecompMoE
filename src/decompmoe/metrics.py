@@ -1,7 +1,7 @@
 """8 geometric metrics + REALTIME/OFFLINE classification (Req 20).
 
 Realtime (every step): L_sep, R_H, S_load, UR.
-Offline:               SP, D_c, MCI, CG.
+Offline:               SP, D_chord, MCI, CG.
 """
 
 from __future__ import annotations
