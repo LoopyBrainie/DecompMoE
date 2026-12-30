@@ -100,8 +100,62 @@ def test_nan_ladder() -> None:
     assert safeguards.nan_ladder(10) == ("halt", pytest.approx(1.0, abs=1e-12), True)
 
 
+def test_safeguards_docstrings_state_per_call_deferral_gate() -> None:
+    """Docstrings must use the per-call deferral-gate reading of req-13."""
+    mod_doc = " ".join((safeguards.__doc__ or "").split()).lower()
+    fn_doc = " ".join((safeguards.should_resurrect.__doc__ or "").split()).lower()
+    win_doc = " ".join((test_resurrection_trigger_window.__doc__ or "").split()).lower()
+    assert "rate-limited to 1 per 1000 steps" not in mod_doc, (
+        "module docstring must not encode the superseded per-window quota"
+    )
+    assert "at most one resurrection event" not in fn_doc, (
+        "should_resurrect docstring must not encode the superseded per-window quota"
+    )
+    assert "per-call deferral gate" in mod_doc, (
+        f"actual={mod_doc!r}; module docstring must name the per-call deferral gate"
+    )
+    assert "per-call deferral gate" in fn_doc, (
+        f"actual={fn_doc!r}; function docstring must name the per-call deferral gate"
+    )
+    assert "every expert" in fn_doc, (
+        f"actual={fn_doc!r}; function docstring must state every qualifying expert returns"
+    )
+    assert "at most one resurrection event" not in win_doc, (
+        "test_resurrection_trigger_window docstring still encodes the superseded quota"
+    )
+    assert "per-call deferral gate" in win_doc, (
+        f"actual={win_doc!r}; test docstring must name the per-call deferral gate"
+    )
+
+
+def test_should_resurrect_returns_every_qualifying_expert_when_gate_open() -> None:
+    """Open gate returns every qualifying expert, not a per-window quota of one."""
+    N_e = 16
+    threshold = 1.0 / (2.0 * N_e)
+    history = [
+        [0.5 * threshold] * 4 + [2.0 * threshold] * (N_e - 4)
+        for _ in range(200)
+    ]
+    res = safeguards.should_resurrect(
+        history,
+        current_step=1000,
+        last_resurrection_step=0,
+        N_e=N_e,
+        consec=200,
+    )
+    assert res == {0, 1, 2, 3}, f"actual={sorted(res)}; expected all 4 qualifying experts"
+    blocked = safeguards.should_resurrect(
+        history,
+        current_step=999,
+        last_resurrection_step=0,
+        N_e=N_e,
+        consec=200,
+    )
+    assert blocked == set(), f"actual={sorted(blocked)}; Δ<R must defer to empty"
+
+
 def test_resurrection_trigger_window() -> None:
-    """Within same 1000-step window, at most one resurrection event.
+    """Per-call deferral gate: Δ<1000 returns empty; Δ≥1000 returns all qualifiers.
 
     Spec (wayfinder Req 13 + archived spec): `threshold = 1 / (2·N_e)`.
     MVP N_e=16 → threshold = 1/32. With `f_i = 1/256 < 1/32` for all
@@ -163,7 +217,8 @@ def test_should_resurrect_rate_limit_boundary() -> None:
     `0, 1000, 2000, 3000, …`: under `≤` each `Δ = 1000` is deferred and
     DROPPED (the helper returns `set()`; it holds no retry queue), so only
     `{0, 2000, 4000, …}` are emitted and the effective period becomes
-    `2R = 2000` steps, contradicting wayfinder req-13's "once per 1000 steps".
+    `2R = 2000` steps, contradicting wayfinder req-13's per-call deferral-gate
+    scope correction (`every` qualifying expert is returned once the gate opens).
     """
     torch.manual_seed(0)
     N_e = 16

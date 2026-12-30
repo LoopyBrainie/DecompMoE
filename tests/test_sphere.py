@@ -9,6 +9,7 @@ import ast
 import importlib.util
 import inspect
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -659,9 +660,11 @@ crosspolytope(32) configuration, measures `1.5331e-05 deg` (spread
 seed set is NAMED because the estimator is randomised: a figure quoted for a
 random variable is only meaningful alongside the seeds that produced it, and
 that is what makes two sites quoting different values for the same seed set a
-decidable defect rather than a tolerance question. Reproduce with
-`evidence/measure_mc_seeds.py` in change
-`2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance`.
+decidable defect rather than a tolerance question. Reproduce with the archived script
+`openspec/changes/archive/2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance/evidence/measure_mc_seeds.py`
+in change `2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance`;
+its repo-root resolver assumed the pre-archive layout, so re-index it before
+re-measuring.
 
 An earlier revision derived `5σ = 0.0355 deg` by treating the `N_e` cell
 areas as independent. That ignores `Σ A_i ≡ 1` and is `486×` too large.
@@ -670,6 +673,28 @@ Derived per `openspec/specs/governance/spec.md` req-gov-1 obligation 7
 (statistical-tolerance form): a gap smaller than this MUST NOT be read as
 a real equal-area deviation.
 """
+
+
+def test_mc_seed_evidence_path_citations_resolve_to_the_archived_script() -> None:
+    """Both MC-seed citations must point to the existing archived script."""
+    archived = (
+        "openspec/changes/archive/"
+        "2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance/"
+        "evidence/measure_mc_seeds.py"
+    )
+    for path in (Path(sphere.__file__), Path(__file__)):
+        flat = " ".join(path.read_text(encoding="utf-8").split())
+        cited = set(re.findall(r"`([^`]*measure_mc_seeds\.py)`", flat))
+        assert cited == {archived}, (
+            f"actual={cited}; path={path}; expected the archived script path"
+        )
+        assert "pre-archive" in flat, (
+            f"path={path}; citation must note the pre-archive resolver caveat"
+        )
+    assert (_REPO_ROOT / archived).is_file(), f"missing archived script: {archived}"
+    assert not (_REPO_ROOT / "evidence/measure_mc_seeds.py").exists(), (
+        "root evidence/measure_mc_seeds.py unexpectedly exists"
+    )
 
 # The exactly-equal-area witnesses below are pinned at `13.7x` this constant,
 # which is the documented witness tolerance of req-gov-1 obligation 7. It is

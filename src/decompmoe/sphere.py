@@ -276,9 +276,11 @@ These two figures and that seed set are cited by `governance` req-gov-1
 obligation 7, which is where the peer spec's copy of them lives; a site
 quoting a cross-seed figure MUST name the seeds that produced it, because the
 estimator is randomised and two sites quoting different values for the SAME
-seed set is then decidable rather than a tolerance question. Reproduce with
-`evidence/measure_mc_seeds.py` in change
-`2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance`.
+seed set is then decidable rather than a tolerance question. Reproduce with the archived script
+`openspec/changes/archive/2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance/evidence/measure_mc_seeds.py`
+in change `2026-10-19-repair-voronoi-frame-attribution-and-mc-seed-provenance`;
+its repo-root resolver assumed the pre-archive layout, so re-index it before
+re-measuring.
 
 Every one of those seeds lands `6.1e-5° .. 9.8e-5°` BELOW
 `canonical_voronoi_angle(32, 16)`, all the same sign. That is not sampler

@@ -569,6 +569,49 @@ def test_empty_cell_mean_selection_is_structural() -> None:
     )
 
 
+def test_centroid_driver_phase4_docstring_cites_skeleton_req18() -> None:
+    """Phase-4 SGD closed form must cite skeleton Req 18, not Req 7."""
+    step_src = textwrap.dedent(inspect.getsource(extraction.CentroidDriver.step))
+    flat = " ".join(step_src.split())
+    assert "Req 7 C Extraction Four-Step Pipeline" not in flat, (
+        "step docstring still cites Req 7 for the Phase-4 SGD closed form"
+    )
+    assert "#req-7" not in flat, (
+        "step docstring still carries the #req-7 anchor for Phase-4 SGD"
+    )
+    expected = (
+        "decompmoe-skeleton Req 18 Centroid Four-Phase Lifecycle Driver — "
+        "Phase-4 SGD Step Extension (#req-18)"
+    )
+    assert flat.count(expected) == 2, (
+        f"actual={flat.count(expected)}; expected 2 req-18 citations in step"
+    )
+    extract_src = textwrap.dedent(inspect.getsource(extraction.extract_C))
+    assert "decompmoe-skeleton req-7" in extract_src, (
+        "extract_C's correct req-7 signature citation must be preserved"
+    )
+
+    spec_path = (
+        Path(__file__).resolve().parent.parent
+        / "openspec"
+        / "specs"
+        / "decompmoe-skeleton"
+        / "spec.md"
+    )
+    spec_text = spec_path.read_text(encoding="utf-8")
+    anchor = '<a id="req-18"></a>'
+    start = spec_text.index(anchor)
+    next_anchor = spec_text.find('<a id="req-', start + len(anchor))
+    block = spec_text[start : next_anchor if next_anchor != -1 else len(spec_text)]
+    assert (
+        "### Requirement: Centroid Four-Phase Lifecycle Driver — "
+        "Phase-4 SGD Step Extension" in block
+    ), "req-18 heading in live skeleton spec does not match the cited title"
+    assert "candidate_i = c_i − eta · grad_i" in block, (
+        "req-18 body must contain the Phase-4 SGD closed form"
+    )
+
+
 def test_centroid_driver_denominator_rejects_clamp_min() -> None:
     """req-18: the CentroidDriver denominator MUST NOT use clipped floors.
 

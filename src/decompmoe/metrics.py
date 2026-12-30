@@ -42,8 +42,11 @@ def R_H(p: Tensor) -> Tensor:
     """Normalized entropy of routing distribution over N_e experts.
 
     R_H(p) = -Σ p_i log(p_i) / log(N_e) ∈ [0, 1].
+
+    Uses the convention `0·log 0 = 0`: zero-probability terms contribute exactly
+    zero and no probability floor is applied, so a one-hot distribution returns
+    0.0 exactly. `n < 2` is rejected because `log(N_e) = 0` there.
     """
-    p_safe = p.clamp_min(1e-12)
     n = p.shape[-1]
     if n < 2:
         # Spec Req 20: R_H ∈ [0, 1] is only defined for n ≥ 2 (entropy
@@ -53,7 +56,10 @@ def R_H(p: Tensor) -> Tensor:
         raise ValueError(
             f"R_H: n must be >= 2 for valid entropy normalization, got n={n}"
         )
-    entropy = -(p_safe * p_safe.log()).sum(dim=-1)
+    nonpositive = p <= 0
+    safe = torch.where(nonpositive, torch.ones_like(p), p)
+    terms = torch.where(nonpositive, torch.zeros_like(p), p * safe.log())
+    entropy = -terms.sum(dim=-1)
     return entropy / _log_int(n)
 
 

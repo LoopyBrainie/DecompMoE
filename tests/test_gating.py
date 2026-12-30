@@ -8,6 +8,10 @@ top-k active set only. Forward (Pre-Norm mount, Req 3 / Req 8):
 
 from __future__ import annotations
 
+import ast
+import inspect
+import textwrap
+
 import torch
 
 from decompmoe import gating
@@ -86,6 +90,77 @@ def test_partition_of_unity() -> None:
     assert torch.allclose(p, expected, atol=1e-6, rtol=0.0), (
         "local_softmax must equal the softmax over the active set; max diff = "
         f"{(p - expected).abs().max().item():.3e}"
+    )
+
+
+def test_local_softmax_has_no_redundant_isinf_where_wrapper() -> None:
+    """The F6 no-op isinf wrapper must not survive as a same-shape where."""
+    src = textwrap.dedent(inspect.getsource(gating.local_softmax))
+    tree = ast.parse(src)
+    where_calls: list[ast.Call] = []
+    isinf_calls: list[ast.Call] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if not isinstance(node.func, ast.Attribute):
+            continue
+        if node.func.attr == "where":
+            where_calls.append(node)
+        elif node.func.attr == "isinf":
+            isinf_calls.append(node)
+    assert len(where_calls) == 1, (
+        f"actual={len(where_calls)} torch.where call(s) in local_softmax; "
+        "expected exactly 1 (the all-masked safe_max guard)"
+    )
+    assert len(isinf_calls) == 1, (
+        f"actual={len(isinf_calls)} torch.isinf call(s) in local_softmax; "
+        "expected exactly 1 on row_max"
+    )
+    isinf_arg = isinf_calls[0].args[0]
+    assert isinstance(isinf_arg, ast.Name) and isinf_arg.id == "row_max", (
+        f"actual={ast.unparse(isinf_arg)}; expected torch.isinf(row_max)"
+    )
+
+
+def test_local_softmax_neg_inf_entries_are_exact_zero_closed_form() -> None:
+    """Masked entries are exact zero and active entries obey local softmax."""
+    torch.manual_seed(0)
+    logits = torch.randn(8, 16)
+    masked = gating.topk_mask_with_neg_inf(logits, k=2)
+    p = gating.local_softmax(masked)
+    active = torch.isfinite(masked)
+    assert (p[~active] == 0.0).all(), (
+        f"actual={p[~active].tolist()}; masked entries must be exact zero"
+    )
+    filled = torch.where(active, masked, torch.full_like(masked, -float("inf")))
+    expected = torch.softmax(filled, dim=-1)
+    atol = 8 * torch.finfo(torch.float32).eps
+    assert torch.allclose(p, expected, atol=atol, rtol=0.0), (
+        f"actual max diff={(p - expected).abs().max().item():.3e}; "
+        f"atol={atol:.3e}"
+    )
+    assert torch.allclose(p.sum(dim=-1), torch.ones(8), atol=1e-6, rtol=0.0), (
+        f"actual={p.sum(dim=-1).tolist()}; expected row sums 1.0"
+    )
+
+    all_masked = torch.full((2, 16), float("-inf"))
+    p_all = gating.local_softmax(all_masked)
+    assert torch.isfinite(p_all).all(), f"actual={p_all.tolist()}"
+    assert (p_all == 0.0).all(), f"actual={p_all.tolist()}"
+
+    masked_grad = masked.detach().clone().requires_grad_(True)
+    p_grad = gating.local_softmax(masked_grad)
+    weights = torch.randn_like(p_grad)
+    (p_grad * weights).sum().backward()
+    ref_input = filled.detach().clone().requires_grad_(True)
+    p_ref = torch.softmax(ref_input, dim=-1)
+    (p_ref * weights).sum().backward()
+    masked_grad_value = masked_grad.grad
+    ref_grad_value = ref_input.grad
+    assert masked_grad_value is not None and ref_grad_value is not None
+    assert torch.allclose(masked_grad_value, ref_grad_value, atol=1e-6, rtol=0.0), (
+        "actual max grad diff="
+        f"{(masked_grad_value - ref_grad_value).abs().max().item():.3e}"
     )
 
 

@@ -43,10 +43,10 @@ def local_softmax(masked_logits: Tensor) -> Tensor:
     Output: non-negative tensor of the same shape as `masked_logits`,
     with Σ p_i = 1 over the active set per row (and p_i = 0 for masked).
     """
-    # F6: this used to be a `torch.where(isinf(x) & (x < 0), full_like(-inf), x)`
-    # wrapper, which is a no-op -- the masked entries it "replaced" were already
-    # -inf, and the replacement was -inf. It is gone; the max below is over the
-    # raw `masked_logits`.
+    # F6: no `isinf` wrapper is needed. Masked entries remain -inf through the
+    # shift (finite rows use a finite max; all-masked rows use safe_max = 0),
+    # and `torch.exp(-inf) == 0` exactly. The only `torch.where` here is the
+    # all-masked `safe_max` guard below.
     row_max = masked_logits.max(dim=-1, keepdim=True).values
     # All-masked row guard: such a row maxes out at -inf, which would make every
     # shifted entry -inf and the row's softmax 0/0. Map that one value to 0 so
@@ -56,11 +56,6 @@ def local_softmax(masked_logits: Tensor) -> Tensor:
     )
     shifted = masked_logits - safe_max
     exp_logits = torch.exp(shifted)
-    exp_logits = torch.where(
-        torch.isinf(masked_logits) & (masked_logits < 0),
-        torch.zeros_like(exp_logits),
-        exp_logits,
-    )
     denom = exp_logits.sum(dim=-1, keepdim=True).clamp_min(1e-12)
     return exp_logits / denom
 

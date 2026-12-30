@@ -35,6 +35,56 @@ def test_R_H_partition_of_unity_input() -> None:
         assert 0.0 <= r.item() <= 1.0, f"R_H out of [0,1]: {r.item()}"
 
 
+def test_R_H_one_hot_closed_form_is_exact_zero() -> None:
+    """One-hot probability gives entropy 0 exactly under 0·log 0 = 0."""
+    p = torch.zeros(16)
+    p[0] = 1.0
+    got = metrics.R_H(p)
+    assert float(got) == 0.0, f"actual={float(got)!r}; expected exact 0.0"
+    assert float(got) == pytest.approx(0.0, abs=1e-12)
+    p64 = torch.zeros(16, dtype=torch.float64)
+    p64[0] = 1.0
+    assert float(metrics.R_H(p64)) == 0.0, (
+        f"actual={float(metrics.R_H(p64))!r}; expected exact 0.0 for float64"
+    )
+
+
+def test_R_H_zero_mass_and_tiny_positive_are_distinguishable() -> None:
+    """True zero mass is skipped; tiny positive mass contributes real entropy."""
+    eps = 1e-20
+    p = torch.full((16,), eps, dtype=torch.float64)
+    p[0] = 1.0 - 15 * eps
+    expected = -(
+        sum(
+            float(value) * math.log(float(value))
+            for value in p
+            if float(value) > 0.0
+        )
+        / math.log(16)
+    )
+    got = float(metrics.R_H(p))
+    assert got == pytest.approx(expected, abs=1e-20), (
+        f"actual={got!r}; expected={expected!r}"
+    )
+    assert got > 0.0, f"actual={got!r}; tiny positive mass must contribute"
+    one_hot = torch.zeros(16, dtype=torch.float64)
+    one_hot[0] = 1.0
+    assert float(metrics.R_H(one_hot)) < got, (
+        f"one-hot={float(metrics.R_H(one_hot))!r} must be below {got!r}"
+    )
+
+
+def test_R_H_docstring_states_zero_term_convention() -> None:
+    """R_H docstring must state the 0·log 0 = 0 convention and no floor."""
+    doc = " ".join((metrics.R_H.__doc__ or "").split())
+    assert "0·log 0 = 0" in doc, (
+        f"actual={doc!r}; docstring must state the zero-term convention"
+    )
+    assert "clamp_min" not in doc, (
+        "docstring must not advertise a clamp_min floor after the exact-zero repair"
+    )
+
+
 def test_S_load_closed_form_mvp() -> None:
     """S_load(f) = N_e · max_i f_i (wayfinder Req 20 closed form).
 

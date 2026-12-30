@@ -17,8 +17,10 @@ inertia to `0.99**32`.
 Five safeguards (A6a-2):
     1. Global gradient clipping at threshold 1.0.
     2. NaN detection & escalation ladder (1 → skip, 3 → div_lr_10, 10 → halt).
-    3. Dead-expert splitting/resurrection (rate-limited to 1 per 1000 steps;
-       Phase 2 only). A resurrection event combines centroid clone+perturb,
+    3. Dead-expert splitting/resurrection (Phase 2 only; `rate_limit_steps = 1000`
+       is a per-call deferral gate: `Δ < rate_limit_steps` returns `set()`,
+       otherwise every expert meeting the per-step trigger is returned — no
+       per-window quota of one). A resurrection event combines centroid clone+perturb,
        expert-weight clone+perturb (std 1e-4), operational-beta writeback to
        both slots, and AdamW-state clearing; the weight/gamma/optimizer part
        is a downstream training-loop hand-off (no ExpertPool / optimizer
@@ -110,10 +112,14 @@ def should_resurrect(
     rate_limit_steps: int = RESURRECTION_RATE_LIMIT_STEPS,
     threshold: float | None = None,
 ) -> set[int]:
-    """Return set of expert indices that need resurrection (rate-limited).
+    """Return set of expert indices that need resurrection.
 
     An expert `i` qualifies when `f_i < threshold` for `consec` consecutive
-    steps. Rate limit: at most one resurrection event per `rate_limit_steps`.
+    steps. The rate limit is a **per-call deferral gate** (`Δ := current_step −
+    last_resurrection_step`): `Δ < rate_limit_steps` returns `set()`, while
+    `Δ >= rate_limit_steps` returns **every expert** satisfying the per-step
+    trigger in this call (wayfinder Req 13 Numerical Safeguards (#req-13)
+    scope correction; there is no per-window quota of one).
 
     Spec (wayfinder Req 13): the threshold is parameterized by N_e as
     `1 / (2·N_e)`; at MVP N_e=16 this evaluates to 1/32. Pass an explicit
