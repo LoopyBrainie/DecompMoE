@@ -131,13 +131,26 @@ def test_lb_uses_detached_fractions() -> None:
         "loss.py must contain `f_det = f_per_expert.detach()` for L_lb"
     )
 
-    # 2. The L_lb computation must reference `f_det` (the detached alias),
-    #    NOT the raw `f_per_expert`. Slice the source to assert presence.
-    #    (Implementation may compute L_lb anywhere; we check that f_det
-    #    appears as a name binding/use after the assignment.)
-    src_loss_block = src[src.index("f_det") :] if "f_det" in src else ""
-    assert "f_det" in src_loss_block and "f_det.mean" in src_loss_block, (
-        "L_lb must consume `f_det` (not raw f_per_expert)"
+    # 2. The L_lb_raw computation must consume `f_det` (the detached alias),
+    #    NOT the raw `f_per_expert`.
+    lb_assignments = [
+        node
+        for node in _ast.walk(tree)
+        if isinstance(node, _ast.Assign)
+        and any(
+            isinstance(t, _ast.Name) and t.id == "L_lb_raw"
+            for t in node.targets
+        )
+    ]
+    assert lb_assignments, "loss.py must define `L_lb_raw`"
+    names = {
+        node.id
+        for node in _ast.walk(lb_assignments[0].value)
+        if isinstance(node, _ast.Name)
+    }
+    assert "f_det" in names, "L_lb_raw must consume `f_det` (detached alias)"
+    assert "f_per_expert" not in names, (
+        "L_lb_raw must not consume raw `f_per_expert`; detach before use"
     )
 
 
@@ -464,3 +477,191 @@ def test_token_vs_expert_C_notation() -> None:
     src = Path(loss_mod.__file__).read_text(encoding="utf-8")
     assert "C_t^l" in src or "C_t" in src
     assert "c_i^l" in src or "c_i" in src
+
+
+def test_L_total_1d_per_expert_vectors_closed_form() -> None:
+    """1-D (N_e,) f and P are already averaged and enter L_lb directly."""
+    torch.manual_seed(0)
+    B, N, V, N_e = 1, 2, 100, 8
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    f_vec = torch.softmax(torch.randn(N_e), dim=-1)
+    p_vec = torch.softmax(torch.randn(N_e), dim=-1)
+    c = torch.nn.functional.normalize(torch.randn(N_e, 4), dim=-1)
+    parts = loss_mod.L_total(
+        task_logits, targets, f_vec, p_vec, c, phase=1, step=1_000
+    )
+    expected = N_e * float((f_vec.detach() * p_vec).sum())
+    assert parts.L_lb_raw.item() == pytest.approx(expected, abs=1e-6), (
+        f"actual={parts.L_lb_raw.item()!r}; expected {expected!r}"
+    )
+    assert parts.L_lb.item() == pytest.approx(loss_mod.ALPHA * expected, abs=1e-8), (
+        f"actual={parts.L_lb.item()!r}; expected {loss_mod.ALPHA * expected!r}"
+    )
+    assert parts.L_total.item() == pytest.approx(
+        parts.L_CE.item() + parts.L_lb.item() + parts.L_sep.item(), abs=1e-6
+    )
+
+
+def test_L_total_2d_per_expert_vectors_closed_form() -> None:
+    """2-D (T, N_e) f and P are averaged over tokens before the L_lb closed form."""
+    torch.manual_seed(0)
+    T, N_e = 5, 8
+    B, N, V = 1, 2, 100
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    f2 = torch.softmax(torch.randn(T, N_e), dim=-1)
+    p2 = torch.softmax(torch.randn(T, N_e), dim=-1)
+    c = torch.nn.functional.normalize(torch.randn(N_e, 4), dim=-1)
+    parts = loss_mod.L_total(task_logits, targets, f2, p2, c, phase=1, step=1_000)
+    expected = N_e * float((f2.detach().mean(dim=0) * p2.mean(dim=0)).sum())
+    assert parts.L_lb_raw.item() == pytest.approx(expected, abs=1e-6), (
+        f"actual={parts.L_lb_raw.item()!r}; expected {expected!r}"
+    )
+    parts_1d = loss_mod.L_total(
+        task_logits, targets, f2.mean(dim=0), p2.mean(dim=0), c, phase=1, step=1_000
+    )
+    assert parts.L_lb_raw.item() == pytest.approx(parts_1d.L_lb_raw.item(), abs=1e-6)
+
+
+def test_L_total_shape_family_1d_2d_3d_agrees() -> None:
+    """Constant-row repetition must preserve the per-expert mean across 1-D/2-D/3-D."""
+    torch.manual_seed(0)
+    N_e, T, B, N = 8, 3, 2, 2
+    V = 100
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    f1 = torch.softmax(torch.randn(N_e), dim=-1)
+    p1 = torch.softmax(torch.randn(N_e), dim=-1)
+    c = torch.nn.functional.normalize(torch.randn(N_e, 4), dim=-1)
+    f2 = f1.unsqueeze(0).expand(T, N_e).contiguous()
+    p2 = p1.unsqueeze(0).expand(T, N_e).contiguous()
+    f3 = f1.view(1, 1, N_e).expand(B, N, N_e).clone()
+    p3 = p1.view(1, 1, N_e).expand(B, N, N_e).clone()
+    expected = N_e * float((f1.detach() * p1).sum())
+    vals = []
+    for f, p in ((f1, p1), (f2, p2), (f3, p3)):
+        parts = loss_mod.L_total(task_logits, targets, f, p, c, phase=1, step=1_000)
+        vals.append(parts.L_lb_raw.item())
+        assert vals[-1] == pytest.approx(expected, abs=1e-6), (
+            f"actual={vals[-1]!r}; expected {expected!r}"
+        )
+    assert vals[0] == pytest.approx(vals[1], abs=1e-6)
+    assert vals[0] == pytest.approx(vals[2], abs=1e-6)
+
+
+def test_L_total_rejects_non_1_2_3d_per_expert_vectors() -> None:
+    """L_total explicitly rejects 0-D and rank-4 f/p instead of mis-reducing axes."""
+    torch.manual_seed(0)
+    B, N, V, N_e = 1, 2, 100, 8
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    f_valid = torch.softmax(torch.randn(B, N, N_e), dim=-1)
+    p_valid = torch.softmax(torch.randn(B, N, N_e), dim=-1)
+    c = torch.nn.functional.normalize(torch.randn(N_e, 4), dim=-1)
+    valid = loss_mod.L_total(
+        task_logits, targets, f_valid, p_valid, c, phase=1, step=1_000
+    )
+    assert torch.isfinite(valid.L_lb_raw).item()
+    for f, p in (
+        (torch.tensor(0.5), p_valid),
+        (torch.ones(2, 3, 4, 5), p_valid),
+        (f_valid, torch.tensor(0.5)),
+        (f_valid, torch.ones(2, 3, 4, 5)),
+    ):
+        with pytest.raises(ValueError, match="L_total"):
+            loss_mod.L_total(task_logits, targets, f, p, c, phase=1, step=1_000)
+
+
+def test_L_total_rejects_trailing_axis_mismatch() -> None:
+    """f_i and P_i must share the same trailing expert axis N_e."""
+    torch.manual_seed(0)
+    B, N, V = 2, 2, 100
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    c = torch.nn.functional.normalize(torch.randn(8, 4), dim=-1)
+    f3 = torch.softmax(torch.randn(B, N, 8), dim=-1)
+    p3 = torch.softmax(torch.randn(B, N, 7), dim=-1)
+    with pytest.raises(ValueError, match="L_total"):
+        loss_mod.L_total(task_logits, targets, f3, p3, c, phase=1, step=1_000)
+    f1 = torch.softmax(torch.randn(8), dim=-1)
+    p2 = torch.softmax(torch.randn(4, 7), dim=-1)
+    with pytest.raises(ValueError, match="L_total"):
+        loss_mod.L_total(task_logits, targets, f1, p2, c, phase=1, step=1_000)
+
+
+def test_L_total_1d_gradient_flows_through_P_i() -> None:
+    """1-D L_lb gradient hits P_i only: ∂L_lb/∂p_i = α·N_e·f_det_i, ∂f = 0."""
+    torch.manual_seed(0)
+    B, N, V, N_e = 1, 2, 100, 8
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    f = torch.nn.Parameter(torch.softmax(torch.randn(N_e), dim=-1))
+    p = torch.nn.Parameter(torch.softmax(torch.randn(N_e), dim=-1))
+    c = torch.nn.functional.normalize(torch.randn(N_e, 4), dim=-1)
+    parts = loss_mod.L_total(
+        task_logits, targets, f, p, c, phase=1, step=1_000
+    )
+    grad_p = torch.autograd.grad(parts.L_lb, p, retain_graph=True)[0]
+    expected_grad = loss_mod.ALPHA * N_e * f.detach()
+    assert torch.isfinite(grad_p).all().item()
+    assert grad_p.tolist() == pytest.approx(expected_grad.tolist(), abs=1e-8)
+    grad_f = torch.autograd.grad(
+        parts.L_lb, f, retain_graph=True, allow_unused=True
+    )[0]
+    assert grad_f is None, "∂L_lb/∂f_i must be detached on the 1-D path"
+
+
+def test_L_total_2d_gradient_flows_through_P_i() -> None:
+    """2-D L_lb gradient: ∂L_lb/∂p_{t,i} = α·N_e·f_det_i/T, ∂f = 0."""
+    torch.manual_seed(0)
+    T, N_e = 5, 8
+    B, N, V = 1, 2, 100
+    task_logits = torch.randn(B, N, V)
+    targets = torch.randint(0, V, (B, N))
+    f = torch.nn.Parameter(torch.softmax(torch.randn(T, N_e), dim=-1))
+    p = torch.nn.Parameter(torch.softmax(torch.randn(T, N_e), dim=-1))
+    c = torch.nn.functional.normalize(torch.randn(N_e, 4), dim=-1)
+    parts = loss_mod.L_total(
+        task_logits, targets, f, p, c, phase=1, step=1_000
+    )
+    grad_p = torch.autograd.grad(parts.L_lb, p, retain_graph=True)[0]
+    expected_grad = (
+        loss_mod.ALPHA * N_e * f.detach().mean(dim=0) / T
+    ).expand(T, N_e)
+    assert torch.isfinite(grad_p).all().item()
+    assert grad_p.flatten().tolist() == pytest.approx(
+        expected_grad.flatten().tolist(), abs=1e-8
+    )
+    grad_f = torch.autograd.grad(
+        parts.L_lb, f, retain_graph=True, allow_unused=True
+    )[0]
+    assert grad_f is None, "∂L_lb/∂f_i must be detached on the 2-D path"
+
+
+def test_compute_L_sep_rejects_non_2d_centroids() -> None:
+    """L_sep requires a 2-D (N_e, d_c) centroid matrix."""
+    torch.manual_seed(0)
+    for c in (
+        torch.tensor(1.0),
+        torch.tensor([1.0, 0.0]),
+        torch.ones(2, 3, 4),
+    ):
+        with pytest.raises(ValueError, match="compute_L_sep"):
+            loss_mod.compute_L_sep(c)
+    valid = loss_mod.compute_L_sep(torch.eye(2)).item()
+    assert valid == pytest.approx(0.0, abs=1e-12), (
+        f"actual={valid!r}; orthonormal N_e=2 basis must give L_sep=0"
+    )
+
+
+def test_compute_L_sep_fewer_than_two_centroids_raises_value_error() -> None:
+    """L_sep closed-form denominator N_e(N_e−1) vanishes for N_e < 2."""
+    torch.manual_seed(0)
+    for c in (torch.empty(0, 4), torch.tensor([[1.0, 0.0, 0.0, 0.0]])):
+        with pytest.raises(ValueError, match="compute_L_sep"):
+            loss_mod.compute_L_sep(c)
+    valid = loss_mod.compute_L_sep(torch.eye(2)).item()
+    assert valid == pytest.approx(0.0, abs=1e-12), (
+        f"actual={valid!r}; orthonormal N_e=2 basis must give L_sep=0"
+    )

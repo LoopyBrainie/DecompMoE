@@ -172,6 +172,10 @@ def resurrection_perturb_distribution(
     with `resurrect_expert`'s single-event contract (spec `wayfinder`
     Req 32, anchor `<a id="req-32">`).
 
+    The returned perturbation inherits `f_per_expert`'s `device` and `dtype`,
+    so `c_centroids[j_star] + ε` stays on the centroid tensor's device and
+    floating frame.
+
     The layer-2 anchor is `cfg.N_e`, NOT the input's own
     `β_per_expert.shape[0]`: the wrapper assigns
     `f_per_expert = β_per_expert.detach()`, so a
@@ -201,7 +205,10 @@ def resurrection_perturb_distribution(
         )
     if not isinstance(dim, int):
         dim = int(dim)
-    return torch.randn(dim) * eps_std
+    return (
+        torch.randn(dim, device=f_per_expert.device, dtype=f_per_expert.dtype)
+        * eps_std
+    )
 
 
 RESURRECTION_BETA_DECAY: Final[float] = 0.85

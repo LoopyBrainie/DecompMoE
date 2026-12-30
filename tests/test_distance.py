@@ -134,3 +134,32 @@ def test_logit_grad_norm_equals_beta_on_the_sphere() -> None:
             f"actual={grad_norm}, expected β=MAX_GRAD_PER_C={MAX_GRAD_PER_C} "
             f"for unit C and unit c"
         )
+
+
+def test_logit_batched_signatures_2d_centroids_closed_form() -> None:
+    """logit supports (B, N, d_c) × (N_e, d_c) → (B, N, N_e) bilinear contraction."""
+    torch.manual_seed(0)
+    d_c, B, N, N_e, beta = 16, 2, 3, 4, 4.0
+    C = torch.nn.functional.normalize(torch.randn(B, N, d_c), dim=-1)
+    c_i = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
+    out = distance.logit(C, c_i, beta)
+    assert out.shape == (B, N, N_e), f"actual shape={tuple(out.shape)}; expected {(B, N, N_e)}"
+    expected = beta * (torch.einsum("bnd,ed->bne", C, c_i) - 1.0)
+    assert out.flatten().tolist() == pytest.approx(expected.flatten().tolist(), abs=1e-6)
+
+
+def test_logit_batched_signatures_matches_pairwise_scalar_calls() -> None:
+    """Batched logit must equal the scalar β(C_tᵀc_i − 1) definition pairwise."""
+    torch.manual_seed(0)
+    d_c, B, N, N_e, beta = 8, 2, 2, 3, 3.0
+    C = torch.nn.functional.normalize(torch.randn(B, N, d_c), dim=-1)
+    c_i = torch.nn.functional.normalize(torch.randn(N_e, d_c), dim=-1)
+    out = distance.logit(C, c_i, beta)
+    assert out.shape == (B, N, N_e), f"actual shape={tuple(out.shape)}; expected {(B, N, N_e)}"
+    for b in range(B):
+        for n in range(N):
+            for e in range(N_e):
+                scalar = distance.logit(C[b, n], c_i[e], beta)
+                assert out[b, n, e].item() == pytest.approx(scalar.item(), abs=1e-6), (
+                    f"actual={out[b, n, e].item()!r}; scalar={scalar.item()!r} at {(b, n, e)}"
+                )

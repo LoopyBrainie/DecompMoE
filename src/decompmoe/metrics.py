@@ -145,7 +145,37 @@ def SP(centroids: Tensor, assignments: Tensor, signatures: Tensor) -> Tensor:
     measurement can take (per-token alignment terms can cancel exactly).
     ``NaN`` therefore lies OUTSIDE the declared range and must not be read
     as a range violation; it must not be clamped or aggregated downstream.
+
+    Inputs are centroids ``(N_e, d_c)``, 1-D per-token assignments ``(T,)``,
+    and signatures ``(T, d_c)`` with matching token and ``d_c`` axes.
+    ``(T, k)`` multi-label assignments and rank/shape mismatches raise
+    ``ValueError`` because they do not induce a single-expert partition
+    ``a(t)``.
     """
+    if centroids.ndim != 2:
+        raise ValueError(
+            f"SP: centroids must be 2-D (N_e, d_c); got shape={tuple(centroids.shape)}"
+        )
+    if assignments.ndim != 1:
+        raise ValueError(
+            f"SP: assignments must be 1-D per-token expert indices (T,); "
+            f"(T, k) multi-label assignments have no single-expert partition a(t); "
+            f"got shape={tuple(assignments.shape)}"
+        )
+    if signatures.ndim != 2:
+        raise ValueError(
+            f"SP: signatures must be 2-D (T, d_c); got shape={tuple(signatures.shape)}"
+        )
+    if assignments.shape[0] != signatures.shape[0]:
+        raise ValueError(
+            f"SP: assignments length {assignments.shape[0]} must match signatures "
+            f"token axis {signatures.shape[0]}"
+        )
+    if centroids.shape[-1] != signatures.shape[-1]:
+        raise ValueError(
+            f"SP: centroids d_c={centroids.shape[-1]} must match signatures "
+            f"d_c={signatures.shape[-1]}"
+        )
     C_t = signatures
     # Undefined-sentinel dtype follows the promotion the live path would use.
     out_dtype = torch.promote_types(centroids.dtype, signatures.dtype)
@@ -206,8 +236,9 @@ def MCI(token_signatures: Tensor) -> Tensor:
 
     Spec (wayfinder ADDED Requirements): input is TOKEN SIGNATURES
     (not centroids); M = (1/|T|) Σ_t C_t C_tᵀ; λ̃_j = λ_j / Σ_r λ_r.
-    Closed forms: uniform token distribution → 1.0; rank-1 → 1/d_c.
-    Range: [1/d_c, 1].
+    The input must be 2-D ``(|T|, d_c)``; 3-D batch tensors and other ranks
+    raise ``ValueError``. Closed forms: uniform token distribution → 1.0;
+    rank-1 → 1/d_c. Range: [1/d_c, 1].
     """
     # Dtype guard: per spec §9 关键不变量 1 (C_t ∈ S^{d_c−1}), input must be
     # floating-point (norm/dot product operations are not defined on int/bool).
@@ -216,12 +247,17 @@ def MCI(token_signatures: Tensor) -> Tensor:
             f"MCI: input must be floating-point Tensor (spec §9 关键不变量 1: "
             f"token signatures lie on unit sphere S^{{d_c-1}}); got dtype={token_signatures.dtype}"
         )
+    if token_signatures.ndim != 2:
+        raise ValueError(
+            f"MCI: token_signatures must be 2-D (|T|, d_c); got ndim={token_signatures.ndim}, "
+            f"shape={tuple(token_signatures.shape)}"
+        )
     d_c = token_signatures.shape[-1]
     T_n = token_signatures.shape[0]
     if T_n <= 0:
         raise ValueError(f"MCI: degenerate input (T_n={T_n})")
     T_n_f = float(T_n)
-    M_mat = token_signatures.T @ token_signatures / T_n_f
+    M_mat = token_signatures.mT @ token_signatures / T_n_f
     eigvals = torch.linalg.eigvalsh(M_mat).clamp_min(0.0)
     total = eigvals.sum()
     if float(total.item()) <= 0.0:

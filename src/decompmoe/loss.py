@@ -62,11 +62,32 @@ def compute_L_sep(c_centroids: Tensor) -> Tensor:
 
     `c_centroids` is the per-expert centroid matrix, shape (N_e, d_c).
     Equivalent reformulation: `(2/(N_e(N_e−1))) · Σ_{i<j} (c_iᵀc_j)²`.
+    Input must be 2-D ``(N_e, d_c)``; other ranks raise ``ValueError``.
+    ``N_e < 2`` raises ``ValueError``: the closed-form denominator
+    ``N_e(N_e - 1)`` vanishes, so the value is mathematically undefined.
     """
-    G = c_centroids @ c_centroids.T  # (N_e, N_e)
-    N_e = G.shape[0]
+    if c_centroids.ndim != 2:
+        raise ValueError(
+            f"compute_L_sep: c_centroids must be 2-D (N_e, d_c); "
+            f"got shape={tuple(c_centroids.shape)}"
+        )
+    N_e = c_centroids.shape[0]
+    if N_e < 2:
+        raise ValueError(
+            f"compute_L_sep: N_e must be >= 2 because the closed-form "
+            f"denominator N_e*(N_e-1) vanishes for N_e={N_e}; "
+            f"got shape={tuple(c_centroids.shape)}"
+        )
+    G = c_centroids @ c_centroids.mT  # (N_e, N_e)
     fro_sq = (G * G).sum()
     return (fro_sq - N_e) / (N_e * (N_e - 1))
+
+
+def _mean_over_leading_axes(x: Tensor) -> Tensor:
+    """Return 1-D input unchanged, else mean over all leading axes."""
+    if x.ndim <= 1:
+        return x
+    return x.mean(dim=tuple(range(x.ndim - 1)))
 
 
 def _mean_over_layers(per_layer: Tensor) -> Tensor:
@@ -122,11 +143,17 @@ def L_total(
     Args:
         task_logits:    (B, N, V) — task vocabulary logits.
         targets:        (B, N)    — token targets.
-        f_per_expert:   (B, N, N_e) — hard routing fraction per expert
-                        (averaged over batch). Detached for L_lb.
-        p_per_expert:   (B, N, N_e) — soft routing probability per expert
-                        (per-token differentiable). Required for the
+        f_per_expert:   (N_e,), (T, N_e), or (B, N, N_e) — hard routing
+                        fraction per expert. 1-D is treated as already
+                        averaged; 2-D/3-D are averaged over their leading
+                        axes. Detached for L_lb.
+        p_per_expert:   (N_e,), (T, N_e), or (B, N, N_e) — soft routing
+                        probability per expert (per-token differentiable).
+                        1-D is treated as already averaged; 2-D/3-D are
+                        averaged over their leading axes. Required for the
                         spec-mandated L_lb closed form (f.detach · P).
+                        Ranks outside 1/2/3 or a trailing-axis mismatch with
+                        `f_per_expert` raise `ValueError`.
         c_centroids:    (N_e, d_c) — per-expert centroids.
         phase:          int (0..4) — current schedule phase.
         step:           int — global training step.
@@ -143,6 +170,23 @@ def L_total(
     Returns:
         LossParts dataclass with each component.
     """
+    if f_per_expert.ndim not in (1, 2, 3):
+        raise ValueError(
+            f"L_total: f_per_expert must be 1-D, 2-D, or 3-D with trailing "
+            f"expert axis N_e; got ndim={f_per_expert.ndim}, "
+            f"shape={tuple(f_per_expert.shape)}"
+        )
+    if p_per_expert.ndim not in (1, 2, 3):
+        raise ValueError(
+            f"L_total: p_per_expert must be 1-D, 2-D, or 3-D with trailing "
+            f"expert axis N_e; got ndim={p_per_expert.ndim}, "
+            f"shape={tuple(p_per_expert.shape)}"
+        )
+    if f_per_expert.shape[-1] != p_per_expert.shape[-1]:
+        raise ValueError(
+            f"L_total: f_per_expert trailing axis {f_per_expert.shape[-1]} must "
+            f"match p_per_expert trailing axis {p_per_expert.shape[-1]}"
+        )
     L_CE = F.cross_entropy(
         task_logits.reshape(-1, task_logits.shape[-1]),
         targets.reshape(-1),
@@ -151,15 +195,15 @@ def L_total(
     # L_lb closed form (wayfinder Req 12 + archived spec):
     #   L_lb = N_e · Σ_i f_i.detach() · P_i
     # where P_i = (1/T) · Σ_t p_i(C_t) (mean over tokens of the per-expert
-    # soft probability). We average over (B, N) too to match the scalar
-    # L_CE convention.
+    # soft probability). We average over the leading token/batch axes too to
+    # match the scalar L_CE convention; 1-D inputs are already averaged.
     f_det = f_per_expert.detach()
-    P_mean = p_per_expert.mean(dim=(0, 1))  # (N_e,)
+    P_mean = _mean_over_leading_axes(p_per_expert)  # (N_e,)
     # `N_e` in the spec closed form is the model-wide constant, so it is read
     # from cfg whenever the caller supplies one; the routing-tensor width is
     # only the cfg-free fallback (they coincide under the `N_e` invariant).
     N_e = cfg.N_e if cfg is not None else f_per_expert.shape[-1]
-    L_lb_raw = (f_det.mean(dim=(0, 1)) * P_mean).sum() * N_e
+    L_lb_raw = (_mean_over_leading_axes(f_det) * P_mean).sum() * N_e
     L_lb = ALPHA * L_lb_raw
 
     L_sep_raw = compute_L_sep(c_centroids)

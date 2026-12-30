@@ -1469,3 +1469,33 @@ def test_dead_expert_threshold_parameterized_N_e_family(
         f"actual={thr}; expected 1/(2·{N_e}) = {1.0 / (2.0 * N_e)}"
     )
     assert thr == pytest.approx(expected, abs=1e-12), f"actual={thr}"
+
+
+def test_resurrection_perturbation_preserves_input_dtype() -> None:
+    """ε must inherit the routing-frequency tensor's floating dtype frame."""
+    torch.manual_seed(0)
+    f = torch.zeros(16, dtype=torch.float64)
+    eps = safeguards.resurrection_perturb_distribution(
+        f, target_idx=0, eps_std=0.05, dim=16
+    )
+    assert eps.dtype == torch.float64, f"actual dtype={eps.dtype}; expected torch.float64"
+    assert eps.shape == (16,), f"actual shape={tuple(eps.shape)}; expected (16,)"
+    combined = torch.zeros(16, dtype=torch.float64) + eps
+    assert combined.dtype == torch.float64, (
+        f"actual combined dtype={combined.dtype}; c_centroids + ε must stay float64"
+    )
+
+
+def test_resurrection_perturbation_preserves_input_device() -> None:
+    """ε must inherit the input device so c_centroids[j_star] + ε is legal."""
+    torch.manual_seed(0)
+    f = torch.zeros(16, device="meta")
+    eps = safeguards.resurrection_perturb_distribution(
+        f, target_idx=0, eps_std=0.05, dim=16
+    )
+    assert eps.device == f.device, f"actual device={eps.device}; expected {f.device}"
+    assert eps.device.type == "meta", f"actual device type={eps.device.type}; expected meta"
+    combined = torch.zeros(16, device="meta") + eps
+    assert combined.device == f.device, (
+        f"actual combined device={combined.device}; c_centroids + ε must stay on meta"
+    )

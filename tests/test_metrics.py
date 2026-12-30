@@ -6,6 +6,7 @@ ST-12 / Req 19, 20.
 from __future__ import annotations
 
 import ast
+import inspect
 import math
 import pathlib
 
@@ -1065,3 +1066,103 @@ def test_cg_empty_gradient_return_is_not_shared_mutable_state() -> None:
         "mutating one CG return must not poison later CG"
     )
     assert float(metrics.UR([])) == 0.0, "mutating a CG return must not poison UR"
+
+
+def test_SP_2d_assignments_raise_value_error() -> None:
+    """SP requires per-token single-expert assignments (T,), not (T, k)."""
+    torch.manual_seed(0)
+    centroids = torch.eye(2, 4)
+    assignments = torch.tensor([[0, 1], [1, 0]], dtype=torch.long)
+    signatures = torch.eye(2, 4)
+    with pytest.raises(ValueError, match="SP"):
+        metrics.SP(centroids, assignments, signatures)
+    valid = metrics.SP(centroids, torch.tensor([0, 1]), signatures).item()
+    assert valid == pytest.approx(1.0, abs=1e-6), (
+        f"actual={valid!r}; SP on valid single-expert assignments must be 1.0"
+    )
+
+
+def test_SP_signatures_rank_mismatch_raise_value_error() -> None:
+    """SP requires 1-D assignments pairing with 2-D (T, d_c) signatures."""
+    torch.manual_seed(0)
+    centroids = torch.eye(2, 4)
+    assignments = torch.tensor([0, 1])
+    signatures = torch.zeros(2, 2, 4)
+    with pytest.raises(ValueError, match="SP"):
+        metrics.SP(centroids, assignments, signatures)
+
+
+def test_MCI_3d_batch_signatures_raise_value_error() -> None:
+    """MCI accepts 2-D (|T|, d_c) signatures; batch input must fail explicitly."""
+    torch.manual_seed(0)
+    signatures = torch.randn(2, 4, 16)
+    with pytest.raises(ValueError, match="MCI"):
+        metrics.MCI(signatures)
+    valid = metrics.MCI(torch.eye(4)).item()
+    assert valid == pytest.approx(1.0, abs=1e-12), (
+        f"actual={valid!r}; MCI(identity) closed form must stay 1.0"
+    )
+
+
+def test_SP_rejects_centroids_rank_mismatch() -> None:
+    """SP centroids must be a 2-D (N_e, d_c) centroid matrix."""
+    torch.manual_seed(0)
+    centroids = torch.eye(4)[0]
+    assignments = torch.tensor([0])
+    signatures = torch.eye(1, 4)
+    with pytest.raises(ValueError, match="SP"):
+        metrics.SP(centroids, assignments, signatures)
+
+
+def test_SP_rejects_token_axis_mismatch() -> None:
+    """SP assignments and signatures must cover the same token axis."""
+    torch.manual_seed(0)
+    centroids = torch.eye(2, 4)
+    assignments = torch.tensor([0, 1, 0])
+    signatures = torch.eye(2, 4)
+    with pytest.raises(ValueError, match="SP"):
+        metrics.SP(centroids, assignments, signatures)
+
+
+def test_SP_rejects_signature_dim_mismatch() -> None:
+    """SP centroids and signatures must share the d_c trailing axis."""
+    torch.manual_seed(0)
+    centroids = torch.eye(2, 4)
+    assignments = torch.tensor([0, 1])
+    signatures = torch.eye(2, 2)
+    with pytest.raises(ValueError, match="SP"):
+        metrics.SP(centroids, assignments, signatures)
+
+
+@pytest.mark.parametrize("shape", [(), (4,)])
+def test_MCI_rejects_non_2d_signatures(shape: tuple[int, ...]) -> None:
+    """MCI rejects 0-D and 1-D signatures; only 2-D (|T|, d_c) is defined."""
+    torch.manual_seed(0)
+    signatures = torch.ones(shape)
+    with pytest.raises(ValueError, match="MCI"):
+        metrics.MCI(signatures)
+    valid = metrics.MCI(torch.eye(4)).item()
+    assert valid == pytest.approx(1.0, abs=1e-12), (
+        f"actual={valid!r}; MCI(identity) closed form must stay 1.0"
+    )
+
+
+def test_MCI_second_moment_uses_mT_without_deprecated_T_attribute() -> None:
+    """MCI must use .mT (2-D transpose) and preserve the second-moment closed forms."""
+    torch.manual_seed(0)
+    fn = inspect.getsource(metrics.MCI)
+    tree = ast.parse(fn)
+    attrs = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    assert "T" not in attrs, f"MCI still uses deprecated high-rank .T attribute: {attrs}"
+    assert "mT" in attrs, f"MCI must use .mT for the 2-D transpose: {attrs}"
+    d_c = 4
+    uniform = metrics.MCI(torch.eye(d_c)).item()
+    assert uniform == pytest.approx(1.0, abs=1e-12), (
+        f"actual={uniform!r}; uniform token distribution must give MCI=1.0"
+    )
+    rank1 = torch.zeros(8, d_c)
+    rank1[:, 0] = 1.0
+    lower = metrics.MCI(rank1).item()
+    assert lower == pytest.approx(1.0 / d_c, abs=1e-12), (
+        f"actual={lower!r}; rank-1 second moment must give 1/d_c={1.0 / d_c}"
+    )
