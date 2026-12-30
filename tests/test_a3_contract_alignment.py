@@ -182,25 +182,124 @@ def test_voronoi_angle_generator_device_matches_the_centroids_device() -> None:
     )
 
 
+# --- AC-79 Monte-Carlo tolerance provenance (governance req-gov-1 ob. 7) ---
+# `sphere.voronoi_angle` is a RANDOMIZED ESTIMATOR, not a closed form:
+#   M = VORONOI_AREA_SAMPLES = 1_000_000 probes from a PRIVATE
+#   torch.Generator seeded by sphere.VORONOI_AREA_SEED = 20260929
+#   (`torch.manual_seed` does NOT affect it; re-run a named seed via
+#   monkeypatch.setattr(sphere, "VORONOI_AREA_SEED", sd)).
+# It returns theta_hat = (1/N_e) * sum_i G^{-1}(A_i). Every probe has exactly
+# one argmax owner, so sum_i A_i = 1 identically (sum_i eps_i = 0): the
+# first-order error cancels and the leading fluctuation is second order,
+#   (1/(2 N_e)) * g'' * sum_i eps_i^2,
+#   g'' = [G^{-1}]'' = -G''/G'^3 = -24.6210, G'(theta_0) = 0.4884333
+#   at the exact canonical root theta_0 = 1.1735474259197175 rad
+#   (sphere.canonical_voronoi_angle(16, 16) returns the bisection output
+#   1.173547425919682 rad),
+#   Var(sum_i eps_i^2) ~ 2 N_e (A(1-A)/M)^2  (spread scales as 1/M, not 1/sqrt(M)).
+# Hence SE = 1.461e-5 deg and 5 sigma = 7.31e-5 deg at MVP (N_e=16, d_c=16,
+# M=10^6). Cross-checked on the governance crosspolytope(32) configuration:
+# measured per-seed SD 1.5331e-05 deg (spread 3.6779e-05 deg) over the named
+# 8-seed set 0 / 1 / 7 / 42 / 123 / 999 / 20260929 / 31337 (re-runnable through
+# the VORONOI_AREA_SEED monkeypatch above). On THIS signed-basis(16) fixture
+# the same named 8-seed set gives SD 2.0337e-05 deg (spread 6.4209e-05 deg,
+# max |delta| 8.3542e-05 deg at seed 123).
+# The witness tolerance below is the governance-prescribed
+#   _VORONOI_MC_WITNESS_TOL_DEG = 13.7 * 5 sigma = 1.00147e-3 deg
+# (same multiple and formula as tests/test_sphere.py::_VORONOI_MC_WITNESS_TOL_DEG;
+# governance Scenario "Monte-Carlo Voronoi equal-area witnesses use a derived
+# statistical tolerance"). It is >= 5 sigma and strictly wider than 1e-6 rad
+# (1.7479e-5 rad), as obligation 7 requires. The canonical bisection residual
+# (< 1e-9, obligation 4) is negligible beside it.
+_VORONOI_MC_5SIGMA_DEG = 7.31e-5
+_VORONOI_MC_WITNESS_TOL_DEG = 13.7 * _VORONOI_MC_5SIGMA_DEG
+
+
+def _equal_area_signed_basis_centroids(
+    d_c: int, device: torch.device
+) -> torch.Tensor:
+    """16 sites ±e_i (i < d_c//2) in R^{d_c}: deterministic equal-area set.
+
+    Signed permutations of the first d_c//2 coordinates act transitively on
+    the 16 sites and preserve the spherical Voronoi tessellation, so all 16
+    cells are congruent with area exactly 1/16. Entries are 0 or ±1, so the
+    rows are exactly unit-norm in float32/float64 and no RNG is used.
+    """
+    half = d_c // 2
+    eye = torch.eye(half, d_c, device=device)
+    return torch.cat([eye, -eye], dim=0)
+
+
+def _assert_voronoi_angle_on_device(device: torch.device) -> float:
+    centroids = _equal_area_signed_basis_centroids(16, device)
+    assert tuple(centroids.shape) == (16, 16), f"actual={tuple(centroids.shape)}"
+    angle = sphere.voronoi_angle(centroids)
+    canonical = float(sphere.canonical_voronoi_angle(16, 16))
+    gap_deg = math.degrees(abs(angle - canonical))
+    assert math.degrees(angle) == pytest.approx(
+        math.degrees(canonical), abs=_VORONOI_MC_WITNESS_TOL_DEG
+    ), (
+        f"actual={math.degrees(angle)!r} deg; "
+        f"canonical={math.degrees(canonical)!r} deg; "
+        f"delta_deg={gap_deg!r}; "
+        f"tol_deg={_VORONOI_MC_WITNESS_TOL_DEG!r}"
+    )
+    return gap_deg
+
+
 @pytest.mark.skipif(
     not torch.cuda.is_available(),
     reason=(
         "AC-79's behavioural half needs a non-default device. On a CPU-only "
-        "host torch.randn's default device already equals centroids.device, so "
-        "the defect is unreachable and the two structural guards above are the "
-        "only things verifying this item on this machine."
+        "host torch's default device already equals centroids.device, so the "
+        "defect is unreachable and the structural guards above are the only "
+        "thing verifying this item on this machine."
     ),
 )
 def test_voronoi_angle_runs_on_a_non_default_device() -> None:
-    """AC-79: the probe must actually execute when the centroids are on a GPU."""
+    """AC-79: the probe must execute on the centroids' non-default device.
+
+    The fixture is the deterministic equal-area signed-basis set on `cuda`
+    (no fixture RNG; only `voronoi_angle`'s private seeded probe generator
+    draws). The tolerance is the Monte-Carlo witness tolerance of
+    governance req-gov-1 obligation 7 (13.7 * 5 sigma = 1.00147e-3 deg,
+    see the derivation at _VORONOI_MC_5SIGMA_DEG above), NOT the closed-form
+    `abs=1e-6` that was 758x too fresh for a randomized estimator.
+    """
     torch.manual_seed(0)
-    centroids = torch.nn.functional.normalize(
-        torch.randn(16, 16, device="cuda"), dim=-1
+    _assert_voronoi_angle_on_device(torch.device("cuda"))
+
+
+def test_voronoi_angle_equal_area_signed_basis_matches_canonical(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """CPU-visible twin of AC-79: equal-area sites land on canonical within MC noise.
+
+    On this host the GPU-decorated test is skipped, so this twin pins the
+    numerical half: the deterministic equal-area signed-basis tessellation
+    has exact cell area 1/16, hence true theta = G^{-1}(1/16) = canonical;
+    the observed residual is only the MC estimator's second-order
+    fluctuation, bounded by the derived 13.7 * 5 sigma tolerance. Seed 123
+    is pinned because its residual (8.3542e-5 deg = 1.458e-6 rad) exceeds
+    1e-6 rad, so a regression to `abs=1e-6` rad cannot pass this twin.
+    """
+    torch.manual_seed(0)
+    monkeypatch.setattr(sphere, "VORONOI_AREA_SEED", 123)
+    assert pytest.approx(1.00147e-3, abs=1e-12) == _VORONOI_MC_WITNESS_TOL_DEG, (
+        f"actual={_VORONOI_MC_WITNESS_TOL_DEG!r}"
     )
-    angle = sphere.voronoi_angle(centroids)
-    assert angle == pytest.approx(
-        float(sphere.canonical_voronoi_angle(16, 16)), abs=1e-6
-    ), f"actual={angle!r}"
+    assert _VORONOI_MC_WITNESS_TOL_DEG >= _VORONOI_MC_5SIGMA_DEG, (
+        f"actual={_VORONOI_MC_WITNESS_TOL_DEG!r} < 5sigma={_VORONOI_MC_5SIGMA_DEG!r}"
+    )
+    assert math.radians(_VORONOI_MC_WITNESS_TOL_DEG) > 1e-6, (
+        f"actual={math.radians(_VORONOI_MC_WITNESS_TOL_DEG)!r}; "
+        "governance req-gov-1 obligation 7 forbids abs <= 1e-6 for the MC estimator"
+    )
+    gap_deg = _assert_voronoi_angle_on_device(torch.device("cpu"))
+    assert math.radians(gap_deg) > 1e-6, (
+        f"actual={math.radians(gap_deg)!r} rad; seed 123 signed-basis(16) "
+        "residual must exceed 1e-6 rad to kill an abs=1e-6 rad regression"
+    )
 
 
 # ===================================================================== AC-44

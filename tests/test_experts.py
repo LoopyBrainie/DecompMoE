@@ -9,6 +9,7 @@ import inspect
 import re
 from pathlib import Path
 
+import pytest
 import torch
 
 from decompmoe import experts
@@ -116,6 +117,85 @@ def test_isomorphic_to_llama_ffn() -> None:
         ref_lin_d.weight.copy_(expert.W_d)
     y_ref = ref_lin_d(torch.nn.functional.silu(ref_lin_g(x)) * ref_lin_u(x))
     assert torch.allclose(y, y_ref, atol=1e-5, rtol=0.0)
+
+
+def test_swiglu_expert_3d_input_shape_and_gradient_finiteness() -> None:
+    """3-D `[B, N, d_model]` input: leading axes are token axes, not feature axes.
+
+    Mathematical principle: `SwiGLUExpert.forward` is a last-axis linear map
+    (W_g, W_u in R^{d_ffn x d_model}, W_d in R^{d_model x d_ffn}) composed with
+    pointwise SiLU and elementwise product, so it commutes with flattening the
+    leading axes:
+
+        Expert(x.reshape(-1, d_model)) == Expert(x).reshape(-1, d_model).
+
+    The float32 comparison uses `pytest.approx(0.0, abs=1e-5)`; the residual is
+    GEMM tile/reassociation noise O(eps32 * sqrt(d_ffn) * |y|) ~ 1e-6, not a
+    mathematical difference. Because all operations are smooth/finite, the
+    backward pass must produce finite gradients for both x and all weights.
+    """
+    torch.manual_seed(0)
+    cfg = MVPConfig()
+    expert = experts.SwiGLUExpert(cfg)
+    B, N = 2, 3
+    x = torch.randn(B, N, cfg.d_model, requires_grad=True)
+    y = expert(x)
+    assert tuple(y.shape) == (B, N, cfg.d_model), f"actual={tuple(y.shape)}"
+
+    with torch.no_grad():
+        y_flat = expert(x.detach().reshape(-1, cfg.d_model))
+    err = float((y.detach().reshape(-1, cfg.d_model) - y_flat).abs().max())
+    assert err == pytest.approx(0.0, abs=1e-5), (
+        f"actual={err!r}; 3-D forward must commute with leading-axis flattening"
+    )
+
+    y.sum().backward()
+    assert x.grad is not None, "actual=x.grad is None"
+    n_bad_x = int((~torch.isfinite(x.grad)).sum())
+    assert n_bad_x == 0, f"actual={n_bad_x} non-finite entries in x.grad"
+    missing = [n for n, p in expert.named_parameters() if p.grad is None]
+    bad = [
+        n
+        for n, p in expert.named_parameters()
+        if p.grad is not None and not bool(torch.isfinite(p.grad).all())
+    ]
+    assert not missing, f"actual=parameters with grad is None: {missing}"
+    assert not bad, f"actual=parameters with non-finite grad: {bad}"
+
+
+def test_swiglu_expert_empty_shard_shape_and_gradient_finiteness() -> None:
+    """`[0, d_model]` shard: exact empty-sum zero derivatives on the module.
+
+    Mathematical principle: with zero tokens the output rows are empty, so
+    `y.shape == (0, d_model)` and each parameter gradient is a sum over an
+    empty index set, i.e. the EXACT zero matrix (`torch.equal(p.grad,
+    zeros_like(p.grad))`, no tolerance).
+
+    Boundary: this calls `SwiGLUExpert.forward` directly and does NOT test
+    sparse dispatch. `wayfinder` `#req-8` and `decompmoe-skeleton` req-9
+    require a dispatcher to SKIP an empty shard so its parameters keep
+    `grad is None` (AdamW decoupled weight decay would otherwise move them);
+    no `route()` producer exists in `src/` (`CLAUDE.md` section 7), and that
+    dispatch contract is A2-03 (list A), out of this bucket.
+    """
+    torch.manual_seed(0)
+    cfg = MVPConfig()
+    expert = experts.SwiGLUExpert(cfg)
+    x = torch.empty(0, cfg.d_model, requires_grad=True)
+    y = expert(x)
+    assert tuple(y.shape) == (0, cfg.d_model), f"actual={tuple(y.shape)}"
+    assert y.numel() == 0, f"actual={y.numel()}"
+
+    y.sum().backward()
+    assert x.grad is not None, "actual=x.grad is None"
+    assert tuple(x.grad.shape) == (0, cfg.d_model), f"actual={tuple(x.grad.shape)}"
+    for name, p in expert.named_parameters():
+        if p.grad is None:
+            continue
+        assert torch.equal(p.grad, torch.zeros_like(p.grad)), (
+            f"actual={name}.grad is not the exact empty-sum zero matrix; "
+            f"max_abs={float(p.grad.abs().max())!r}"
+        )
 
 
 # ---------------------------------------------------------------------------

@@ -414,7 +414,7 @@ def test_grad_C_bound_is_supremum_over_finite_gamma() -> None:
             f"γ = {gamma_val}: ‖∂logit/∂C‖₂ = {got!r} must be strictly below "
             f"β_max = {beta.BETA_MAX}; no finite γ attains the bound"
         )
-        assert got == pytest.approx(float(b) * e2.norm().item(), abs=1e-9), (
+        assert got == pytest.approx(float(b.detach()) * e2.norm().item(), abs=1e-9), (
             f"actual={got!r}; gamma={gamma_val!r}"
         )
         gaps.append(beta.BETA_MAX - got)
